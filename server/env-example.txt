@@ -1,0 +1,11 @@
+# Social Media API Keys (Required for social scraping)
+TWITTER_API_KEY=your_twitter_api_key_here
+INSTAGRAM_API_KEY=your_instagram_api_key_here
+FACEBOOK_API_KEY=your_facebook_api_key_here
+
+# Social Media Scraping Configuration
+ENABLE_SCHEDULED_SCRAPING=false
+ADMIN_SCRAPE_KEY=your_secure_admin_key_here
+
+# Database
+DATABASE_URL=your_database_url_here
