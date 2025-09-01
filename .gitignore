@@ -28,3 +28,4 @@ pnpm-debug.log*
 uploads/
 .env
 .env
+.env
