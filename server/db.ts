@@ -1,10 +1,8 @@
+// db.ts - UPDATED (CORRECT)
 import 'dotenv/config'
-import { Pool, neonConfig } from '@neondatabase/serverless';
-import { drizzle } from 'drizzle-orm/neon-serverless';
-import ws from "ws";
+import { Pool } from 'pg'; // ← Standard PostgreSQL client
+import { drizzle } from 'drizzle-orm/node-postgres'; // ← Drizzle for PostgreSQL
 import * as schema from "@shared/schema";
-
-neonConfig.webSocketConstructor = ws;
 
 if (!process.env.DATABASE_URL) {
   throw new Error(
@@ -12,11 +10,44 @@ if (!process.env.DATABASE_URL) {
   );
 }
 
-console.log(`[DB] Connecting to database... ${process.env.DATABASE_URL ? 'URL present' : 'URL missing'}`);
+console.log(`[DB] Connecting to Azure PostgreSQL...`);
 console.log(`[DB] Environment: ${process.env.NODE_ENV || 'development'}`);
+
+// Azure PostgreSQL requires SSL in production
+const sslConfig = process.env.NODE_ENV === 'production' 
+  ? { 
+      rejectUnauthorized: false // Required for Azure PostgreSQL
+    } 
+  : false;
 
 export const pool = new Pool({ 
   connectionString: process.env.DATABASE_URL,
-  ssl: false
+  ssl: sslConfig,
+  connectionTimeoutMillis: 10000,
+  idleTimeoutMillis: 30000,
 });
-export const db = drizzle({ client: pool, schema });
+
+// Database connection error handling
+pool.on('error', (err: Error) => {
+  console.error('Unexpected database error:', err);
+});
+
+// Test connection on startup
+async function testConnection() {
+  let client;
+  try {
+    client = await pool.connect();
+    const result = await client.query('SELECT NOW() as current_time');
+    console.log('✅ Azure PostgreSQL connected successfully');
+    console.log(`✅ Database time: ${result.rows[0].current_time}`);
+  } catch (error) {
+    console.error('❌ Azure PostgreSQL connection failed:', error);
+    throw error;
+  } finally {
+    if (client) client.release();
+  }
+}
+
+testConnection().catch(console.error);
+
+export const db = drizzle(pool, { schema });
