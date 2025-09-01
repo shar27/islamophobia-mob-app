@@ -25,7 +25,8 @@ jobs:
 
       - name: npm install, build, and test
         run: |
-          npm install
+          npm ci --only=production
+          npm install cross-env
           npm run build --if-present
           npm run test --if-present
 
@@ -62,4 +63,5 @@ jobs:
           app-name: 'islamophobia-uk'
           slot-name: 'Production'
           package: .
+
           
