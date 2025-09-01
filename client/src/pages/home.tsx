@@ -1,3 +1,6 @@
+console.log("🧭 LOADED MODULE:", import.meta.url);
+
+
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
@@ -68,6 +71,7 @@ import { SentimentSlideshow } from "@/components/SentimentSlideshow";
 
 import { statisticsData, getKeyStatistics } from "@/lib/statistics-data";
 import "leaflet/dist/leaflet.css";
+import { log } from "node:console";
 
 export default function Home() {
   const { toast } = useToast();

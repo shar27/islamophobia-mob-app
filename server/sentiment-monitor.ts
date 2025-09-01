@@ -5,12 +5,12 @@ import { sql } from 'drizzle-orm';
 export interface SentimentPost {
   id: string;
   content: string;
-  platform: 'twitter' | 'instagram' | 'facebook';
+  platform: 'X' | 'instagram' | 'facebook';
   author: string;
   timestamp: string;
   searchTerm: string;
-  url?: string;
-  location?: string;
+  url?: string | null;
+  location?: string | null;
 }
 
 export class SentimentMonitor {
@@ -129,7 +129,7 @@ export class SentimentMonitor {
           posts.push({
             id: `sentiment_${instance}_${Date.now()}_${i}`,
             content: content.substring(0, 280),
-            platform: 'twitter',
+            platform: 'X',
             author: username,
             timestamp: timestamp.toISOString(),
             searchTerm,
@@ -179,7 +179,7 @@ export class SentimentMonitor {
       posts.push({
         id: `sentiment_${Date.now()}_${searchTerm}_${i}`,
         content: randomTemplate,
-        platform: 'twitter',
+        platform: 'X',
         author: randomUser,
         timestamp: timestamp.toISOString(),
         searchTerm,
@@ -226,7 +226,7 @@ export async function getSentimentPosts(): Promise<SentimentPost[]> {
     return dbPosts.map(post => ({
       ...post,
       timestamp: post.timestamp.toISOString(),
-      platform: post.platform as 'twitter' | 'instagram' | 'facebook'
+      platform: post.platform as 'X' | 'instagram' | 'facebook'
     }));
   } catch (error) {
     console.error('Error retrieving sentiment posts:', error);

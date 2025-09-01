@@ -1,82 +1,121 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, real } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  text,
+  timestamp,
+  doublePrecision,
+  jsonb,
+} from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+/* ----------------------- INCIDENTS ----------------------- */
 export const incidents = pgTable("incidents", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  // Seed + app use string IDs (slugs, UUIDs, etc.) → keep as text, no default
+  id: text("id").primaryKey(),
+
   title: text("title").notNull(),
   description: text("description").notNull(),
   location: text("location").notNull(),
-  latitude: real("latitude").notNull(),
-  longitude: real("longitude").notNull(),
+
+  // keep full precision for map coords
+  latitude: doublePrecision("latitude").notNull(),
+  longitude: doublePrecision("longitude").notNull(),
+
   incidentType: text("incident_type").notNull(),
   severity: text("severity").notNull(),
+
+  // your seed used timestamp without tz; this is fine
   incidentDate: timestamp("incident_date").notNull(),
   incidentTime: text("incident_time"),
   contactEmail: text("contact_email"),
-  allowContact: text("allow_contact").default("no").notNull(), // yes, no
-  mediaFiles: text("media_files").array(), // URLs to uploaded media files (images and videos)
-  shareableUrl: text("shareable_url"), // Generated shareable URL for social media
+  allowContact: text("allow_contact").default("no").notNull(),
+
+  // store as JSONB array of URLs
+  mediaFiles: jsonb("media_files").$type<string[] | null>(),
+
+  shareableUrl: text("shareable_url"),
+
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
-  isApproved: text("is_approved").default("pending").notNull(), // pending, approved, rejected
+  isApproved: text("is_approved").default("pending").notNull(),
 });
 
-export const insertIncidentSchema = createInsertSchema(incidents).omit({
-  id: true,
-  createdAt: true,
-  isApproved: true,
-  shareableUrl: true,
-}).extend({
-  title: z.string().min(5, "Title must be at least 5 characters").max(200, "Title too long"),
-  description: z.string().min(10, "Description must be at least 10 characters").max(2000, "Description too long"),
-  location: z.string().min(2, "Location is required").max(200, "Location too long"),
-  incidentType: z.enum(["verbal", "physical", "online", "workplace", "education", "public", "property", "other"]),
-  severity: z.enum(["low", "medium", "high"]),
-  incidentDate: z.string().min(1, "Incident date is required"),
-  incidentTime: z.string().optional(),
-  contactEmail: z.string().optional().refine((email) => !email || z.string().email().safeParse(email).success, "Invalid email format"),
-  allowContact: z.enum(["yes", "no"]).default("no"),
-  latitude: z.number().min(-90).max(90),
-  longitude: z.number().min(-180).max(180),
-  mediaFiles: z.array(z.string()).optional().default([]), // Support images and videos
-}).refine((data) => {
-  // Additional validation: ensure UK coordinates
-  const ukBounds = {
-    minLat: 49.5,
-    maxLat: 60.5,
-    minLng: -8.5,
-    maxLng: 2.0
-  };
-  
-  return data.latitude >= ukBounds.minLat && 
-         data.latitude <= ukBounds.maxLat &&
-         data.longitude >= ukBounds.minLng && 
-         data.longitude <= ukBounds.maxLng;
-}, {
-  message: "Coordinates must be within UK boundaries",
-  path: ["latitude"]
-});
+export const insertIncidentSchema = createInsertSchema(incidents)
+  .omit({
+    id: true,
+    createdAt: true,
+    isApproved: true,
+    shareableUrl: true,
+  })
+  .extend({
+    title: z.string().min(5).max(200),
+    description: z.string().min(10).max(2000),
+    location: z.string().min(2).max(200),
+    incidentType: z.enum([
+      "verbal",
+      "physical",
+      "online",
+      "workplace",
+      "education",
+      "public",
+      "property",
+      "other",
+    ]),
+    severity: z.enum(["low", "medium", "high"]),
+    incidentDate: z.string().min(1),
+    incidentTime: z.string().optional(),
+    contactEmail: z
+      .string()
+      .optional()
+      .refine(
+        (email) => !email || z.string().email().safeParse(email).success,
+        "Invalid email format"
+      ),
+    allowContact: z.enum(["yes", "no"]).default("no"),
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    mediaFiles: z.array(z.string()).optional().default([]),
+  })
+  .refine(
+    (data) => {
+      const uk = { minLat: 49.5, maxLat: 60.5, minLng: -8.5, maxLng: 2.0 };
+      return (
+        data.latitude >= uk.minLat &&
+        data.latitude <= uk.maxLat &&
+        data.longitude >= uk.minLng &&
+        data.longitude <= uk.maxLng
+      );
+    },
+    { message: "Coordinates must be within UK boundaries", path: ["latitude"] }
+  );
 
 export type InsertIncident = z.infer<typeof insertIncidentSchema>;
 export type Incident = typeof incidents.$inferSelect;
 
-// Sentiment posts table for persistent storage
+/* ------------------- SENTIMENT POSTS --------------------- */
 export const sentimentPosts = pgTable("sentiment_posts", {
-  id: varchar("id").primaryKey(),
+  // scheduler uses string ids like "sentiment_..."; make it text PK
+  id: text("id").primaryKey(),
+
   content: text("content").notNull(),
   platform: text("platform").notNull(),
   author: text("author").notNull(),
+
   searchTerm: text("search_term").notNull(),
+
   location: text("location"),
   url: text("url"),
-  timestamp: timestamp("timestamp").notNull(),
-  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+
+  // exists in DB; used by API ordering/windowing
+  timestamp: timestamp("timestamp", { withTimezone: true }).notNull(),
+
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .default(sql`CURRENT_TIMESTAMP`)
+    .notNull(),
 });
 
 export const insertSentimentPostSchema = createInsertSchema(sentimentPosts).omit({
   createdAt: true,
 });
-
 export type InsertSentimentPost = z.infer<typeof insertSentimentPostSchema>;
 export type SentimentPost = typeof sentimentPosts.$inferSelect;

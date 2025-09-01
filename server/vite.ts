@@ -1,10 +1,15 @@
+// server/vite.ts
 import express, { type Express } from "express";
 import fs from "fs";
-import path from "path";
-import { createServer as createViteServer, createLogger } from "vite";
+import path, { dirname } from "path";
+import { fileURLToPath } from "url";
+import { createServer as createViteServer, createLogger, type InlineConfig, type ConfigEnv } from "vite";
 import { type Server } from "http";
-import viteConfig from "../vite.config";
+import viteConfigModule from "../vite.config"; // your vite.config.ts default export
 import { nanoid } from "nanoid";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
 const viteLogger = createLogger();
 
@@ -15,20 +20,31 @@ export function log(message: string, source = "express") {
     second: "2-digit",
     hour12: true,
   });
-
   console.log(`${formattedTime} [${source}] ${message}`);
 }
 
 export async function setupVite(app: Express, server: Server) {
+  // Build a minimal env for Vite's function config
+  const env: ConfigEnv = {
+    command: "serve",
+    mode: process.env.NODE_ENV ?? "development",
+  };
+
+  // Load user vite config (handles async function or plain object)
+  const userCfg =
+    typeof viteConfigModule === "function"
+      ? await viteConfigModule(env) // ✅ pass env here
+      : (viteConfigModule as InlineConfig);
+
   const serverOptions = {
-    middlewareMode: true,
+    middlewareMode: true as const,
     hmr: { server },
     allowedHosts: true as const,
   };
 
   const vite = await createViteServer({
-    ...viteConfig,
-    configFile: false,
+    ...userCfg,
+    configFile: false, // don't reload vite.config.ts, we supply it
     customLogger: {
       ...viteLogger,
       error: (msg, options) => {
@@ -41,23 +57,20 @@ export async function setupVite(app: Express, server: Server) {
   });
 
   app.use(vite.middlewares);
+
+  // Dev index.html handler
   app.use("*", async (req, res, next) => {
     const url = req.originalUrl;
-
     try {
-      const clientTemplate = path.resolve(
-        import.meta.dirname,
-        "..",
-        "client",
-        "index.html",
-      );
-
-      // always reload the index.html file from disk incase it changes
+      const clientTemplate = path.resolve(__dirname, "..", "client", "index.html");
       let template = await fs.promises.readFile(clientTemplate, "utf-8");
+
+      // Bust cache for main.tsx in dev
       template = template.replace(
         `src="/src/main.tsx"`,
-        `src="/src/main.tsx?v=${nanoid()}"`,
+        `src="/src/main.tsx?v=${nanoid()}"`
       );
+
       const page = await vite.transformIndexHtml(url, template);
       res.status(200).set({ "Content-Type": "text/html" }).end(page);
     } catch (e) {
@@ -68,18 +81,25 @@ export async function setupVite(app: Express, server: Server) {
 }
 
 export function serveStatic(app: Express) {
-  const distPath = path.resolve(import.meta.dirname, "public");
+  // Candidate paths for built frontend
+  const candidates = [
+    path.resolve(__dirname, "../public"),       // bundled dist
+    path.resolve(process.cwd(), "dist/public"), // project root
+  ];
 
-  if (!fs.existsSync(distPath)) {
+  const publicDir = candidates.find((p) => fs.existsSync(p));
+  if (!publicDir) {
     throw new Error(
-      `Could not find the build directory: ${distPath}, make sure to build the client first`,
+      `[serveStatic] dist/public not found. Did you run "npm run build"? Tried:\n${candidates.join("\n")}`
     );
   }
 
-  app.use(express.static(distPath));
+  app.use(express.static(publicDir));
 
-  // fall through to index.html if the file doesn't exist
+  // SPA fallback
   app.use("*", (_req, res) => {
-    res.sendFile(path.resolve(distPath, "index.html"));
+    res.sendFile(path.join(publicDir, "index.html"));
   });
+
+  console.log("[serveStatic] Serving static from:", publicDir);
 }

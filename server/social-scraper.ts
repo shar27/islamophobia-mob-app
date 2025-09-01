@@ -36,7 +36,7 @@ interface ScrapedIncident {
   location: string;
   latitude: number;
   longitude: number;
-  incidentType: string;
+  incidentType: "verbal" | "physical" | "online" | "workplace" | "education" | "public" | "property" | "other";
   severity: "low" | "medium" | "high";
   incidentDate: string;
   sourceUrl: string;
@@ -192,9 +192,6 @@ export class SocialMediaScraper {
 
       console.log("All nitter instances failed, using recent patterns");
       return this.generateSampleTwitterPosts(hashtag);
-
-      const html = await response.text();
-      return this.parseTwitterHTML(html);
     } catch (error) {
       console.error("Error scraping Twitter:", error);
       // Return sample posts to demonstrate functionality
@@ -321,7 +318,7 @@ export class SocialMediaScraper {
     };
   }
 
-  private classifyIncidentType(text: string): string {
+  private classifyIncidentType(text: string): "verbal" | "physical" | "online" | "workplace" | "education" | "public" | "property" | "other" {
     if (
       text.includes("physical") ||
       text.includes("attack") ||
@@ -364,7 +361,10 @@ export class SocialMediaScraper {
     ) {
       return "public";
     }
-    return "verbal";
+    if (text.includes("verbal") || text.includes("abuse") || text.includes("slur")) {
+      return "verbal";
+    }
+    return "other";
   }
 
   private assessSeverity(text: string): "low" | "medium" | "high" {
@@ -553,7 +553,7 @@ export class SocialMediaScraper {
   }
 
   // Parse HTML from Nitter (Twitter proxy)
-  private parseTwitterHTML(html: string, instance?: string): SocialPost[] {
+  private parseTwitterHTML(html: string): SocialPost[] {
     const posts: SocialPost[] = [];
 
     try {
