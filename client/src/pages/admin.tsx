@@ -1,5 +1,3 @@
-console.log("🧭 LOADED MODULE:", import.meta.url);
-
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
