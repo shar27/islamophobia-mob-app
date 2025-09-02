@@ -68,7 +68,7 @@ import { SentimentSlideshow } from "@/components/SentimentSlideshow";
 
 import { statisticsData, getKeyStatistics } from "@/lib/statistics-data";
 import "leaflet/dist/leaflet.css";
-import { log } from "node:console";
+
 
 export default function Home() {
   const { toast } = useToast();
