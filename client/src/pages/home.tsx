@@ -1,6 +1,3 @@
-console.log("🧭 LOADED MODULE:", import.meta.url);
-
-
 import { useState, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
@@ -324,7 +321,7 @@ export default function Home() {
     mutationFn: async (data: InsertIncident) => {
       const formData = { ...data, mediaFiles: uploadedFiles };
       const response = await apiRequest("POST", "/api/incidents", formData);
-      return response.json();
+      return response;
     },
     onSuccess: (response: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
