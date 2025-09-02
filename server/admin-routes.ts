@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import { Router } from 'express';
 import { 
-  adminRateLimit, 
+  
   loginRateLimit, 
   bruteForceProtection, 
   botDetection, 
@@ -13,7 +13,6 @@ import {
 const router = Router();
 
 // Apply security middleware to all admin routes
-router.use(adminRateLimit);
 router.use(botDetection); // Bot detection only for admin routes
 // Attack detection already applied globally
 
