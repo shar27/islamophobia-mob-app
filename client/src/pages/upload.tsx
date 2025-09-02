@@ -178,7 +178,7 @@ export default function Upload() {
         longitude: coordinates.longitude,
       };
       const response = await apiRequest("POST", "/api/incidents", formData);
-      return response.json();
+      return response;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
