@@ -1,12 +1,11 @@
 import { useState, useEffect } from "react";
-import { YouTubeAPI, buildYouTubeUrl } from "@shared/youtube-config";
+import { YouTubeAPI } from "@shared/youtube-config";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -35,31 +34,62 @@ import {
   Youtube,
   Sparkles,
 } from "lucide-react";
+import { log } from "console";
 
 export default function Upload() {
   const { toast } = useToast();
   const [uploadedFiles, setUploadedFiles] = useState<string[]>([]);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [youtubeUrl, setYoutubeUrl] = useState("");
+  const [locationSuggestions, setLocationSuggestions] = useState<string[]>([]);
+  const [locationQuery, setLocationQuery] = useState("");
+
+  // Debounced location suggestions via backend proxy
+  useEffect(() => {
+    if (!locationQuery || locationQuery.length < 3) {
+      setLocationSuggestions([]);
+      return;
+    }
+
+    const timeout = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/geocode?query=${encodeURIComponent(locationQuery)}`);
+        if (!res.ok) throw new Error(`Geocode API failed with status ${res.status}`);
+        const data = await res.json();
+        console.log(data);
+
+
+        setLocationSuggestions(
+          data.results?.map((r: any) => r.address) || []
+        );
+      } catch (err) {
+        console.error("Azure Maps autocomplete failed:", err);
+        setLocationSuggestions([]);
+      }
+    }, 300);
+
+    return () => clearTimeout(timeout);
+  }, [locationQuery]);
 
   const form = useForm<InsertIncident>({
     resolver: zodResolver(insertIncidentSchema),
+    mode: "onSubmit",
     defaultValues: {
       title: "",
       description: "",
       location: "",
-      incidentType: "harassment",
+      incidentType: "verbal",
       severity: "medium",
       incidentDate: new Date().toISOString().split("T")[0],
       contactEmail: "",
       allowContact: "no",
-      latitude: 51.5074, // Default to London
+      latitude: 51.5074,
       longitude: -0.1278,
       mediaFiles: [],
     },
   });
 
-  // Add this function before your populateFromYoutube function
+  // Extract YouTube video ID from URL
   const extractYoutubeId = (url: string) => {
     try {
       const parsedUrl = new URL(url);
@@ -74,20 +104,15 @@ export default function Upload() {
         return false;
       }
 
-      // youtu.be short URLs
       if (parsedUrl.hostname === "youtu.be") {
         return parsedUrl.pathname.slice(1) || false;
       }
 
-      // Regular watch parameter
       if (parsedUrl.searchParams.has("v")) {
         return parsedUrl.searchParams.get("v") || false;
       }
 
-      // Extract from path for embed/shorts/live URLs
-      const pathMatch = parsedUrl.pathname.match(
-        /\/(embed|shorts|v|live|clip)\/([^\/?#]+)/,
-      );
+      const pathMatch = parsedUrl.pathname.match(/\/(embed|shorts|v|live|clip)\/([^\/?#]+)/);
       if (pathMatch) {
         return pathMatch[2] || false;
       }
@@ -98,7 +123,7 @@ export default function Upload() {
     }
   };
 
-  // Then your existing populateFromYoutube function
+  // Populate form fields from YouTube video data
   const populateFromYoutube = async () => {
     if (!youtubeUrl) return;
 
@@ -120,15 +145,11 @@ export default function Upload() {
         duration: 2000,
       });
 
-      // Use your shared YouTube API utility
       const videoData = await YouTubeAPI.getVideoMetadata(videoId);
 
-      // Auto-populate with real data
       form.setValue("title", videoData.title);
       form.setValue("description", videoData.title);
-      // Leave location and date blank for user to fill
 
-      // Add the YouTube URL to uploaded files
       setUploadedFiles((prev) => [...prev, youtubeUrl]);
 
       toast({
@@ -146,39 +167,57 @@ export default function Upload() {
       });
     }
   };
-  // Geocoding function
+
+  // Backend-proxied geocoding function
   const geocodeLocation = async (location: string) => {
     try {
-      const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(location + ", UK")}&limit=1`,
-      );
+      const response = await fetch(`/api/geocode?query=${encodeURIComponent(location)}`);
+      if (!response.ok) throw new Error(`Geocode API request failed with status ${response.status}`);
+
       const data = await response.json();
 
-      if (data && data.length > 0) {
+      if (data.results && data.results.length > 0) {
+        const result = data.results[0];
         return {
-          latitude: parseFloat(data[0].lat),
-          longitude: parseFloat(data[0].lon),
+          latitude: result.lat,
+          longitude: result.lon,
         };
       }
 
-      return { latitude: 51.5074, longitude: -0.1278 }; // Default to London
+      console.warn("No geocode results found for:", location);
+      return {
+        latitude: 51.5074,
+        longitude: -0.1278,
+      };
     } catch (error) {
-      return { latitude: 51.5074, longitude: -0.1278 };
+      console.error("Geocode error:", error);
+      return {
+        latitude: 51.5074,
+        longitude: -0.1278,
+      };
     }
   };
+console.log("[DEBUG] Validation errors:", form.formState.errors);
 
   // Submit incident mutation
   const submitIncidentMutation = useMutation({
     mutationFn: async (data: InsertIncident) => {
+    console.log("[DEBUG] Validation errors:", form.formState.errors);
+
+    
       const coordinates = await geocodeLocation(data.location);
       const formData = {
         ...data,
+        incidentTime: "Notsure",
         mediaFiles: uploadedFiles,
         latitude: coordinates.latitude,
         longitude: coordinates.longitude,
       };
       const response = await apiRequest("POST", "/api/incidents", formData);
+      console.log(response);
       return response;
+
+
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
@@ -192,19 +231,24 @@ export default function Upload() {
       });
     },
     onError: (error: any) => {
+      console.error("[DEBUG] Submission error:", error);
       toast({
         title: "Submission Failed",
         description:
+          error?.response?.data?.message ||
           error?.message ||
-          "Failed to submit report. Please check all fields and try again.",
+          "Unknown error occurred. Check console logs.",
         variant: "destructive",
         duration: 5000,
       });
     },
+
   });
 
   const onSubmit = (data: InsertIncident) => {
     submitIncidentMutation.mutate(data);
+    console.log("[DEBUG] Form data before submit:", data);
+
   };
 
   if (isSubmitted) {
@@ -333,11 +377,33 @@ export default function Upload() {
                       <FormItem>
                         <FormLabel>Location</FormLabel>
                         <FormControl>
-                          <Input
-                            placeholder="City, area, or specific location"
-                            {...field}
-autoFocus
-                          />
+                          <div className="relative">
+                            <Input
+                              placeholder="City, area, or specific location"
+                              value={locationQuery}
+                              onChange={(e) => {
+                                setLocationQuery(e.target.value);
+                                field.onChange(e.target.value);
+                              }}
+                            />
+                            {locationSuggestions.length > 0 && (
+                              <ul className="absolute left-0 right-0 bg-white border rounded shadow z-50">
+                                {locationSuggestions.map((suggestion, i) => (
+                                  <li
+                                    key={i}
+                                    className="px-3 py-2 hover:bg-gray-100 cursor-pointer"
+                                    onClick={() => {
+                                      field.onChange(suggestion);
+                                      setLocationQuery(suggestion);
+                                      setLocationSuggestions([]);
+                                    }}
+                                  >
+                                    {suggestion}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -387,7 +453,9 @@ autoFocus
                             <SelectItem value="physical">
                               Physical Assault
                             </SelectItem>
-                            <SelectItem value="online">Online Abuse</SelectItem>
+                            <SelectItem value="online">
+                              Online Abuse
+                            </SelectItem>
                             <SelectItem value="workplace">
                               Workplace Discrimination
                             </SelectItem>
@@ -534,9 +602,10 @@ autoFocus
                   className="w-full bg-red-600 hover:bg-red-700"
                   disabled={submitIncidentMutation.isPending}
                 >
-                  {submitIncidentMutation.isPending
-                    ? "Submitting..."
-                    : "Submit Report with Evidence"}
+                  {
+                    submitIncidentMutation.isPending
+                      ? "Submitting..."
+                      : "Submit Report with Evidence"}
                 </Button>
               </form>
             </Form>

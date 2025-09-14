@@ -25,6 +25,7 @@ jobs:
         run: |
           npm ci --only=production
           npm install cross-env
+          echo "VITE_AZURE_MAPS_KEY=${{ secrets.AZURE_MAPS_KEY }}" >> .env.production
           npm run build --if-present
           npm run test --if-present
 
