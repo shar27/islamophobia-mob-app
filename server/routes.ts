@@ -13,6 +13,47 @@ import emailRoutes from "./email-routes";
 import { setupUserSubmissionRoutes } from "./user-submission-routes";
 import contactRoutes from "./contact-routes";
 import { registerYouTubeRoutes } from "./youtube-routes";
+// server/routes/geocode.ts
+// Add this near the top where you define other routes:
+import express from "express";
+import fetch from "node-fetch";
+
+export const geocodeRouter = express.Router();
+
+geocodeRouter.get("/", async (req, res) => {
+  try {
+    const query = req.query.query as string;
+    if (!query) {
+      return res.status(400).json({ error: "Missing query parameter" });
+    }
+
+    const response = await fetch(
+      `https://atlas.microsoft.com/search/address/json?api-version=1.0&subscription-key=${process.env.AZURE_MAPS_KEY}&query=${encodeURIComponent(
+        query
+      )}`
+    );
+
+    if (!response.ok) {
+      return res.status(response.status).json({
+        error: `Azure Maps API request failed with status ${response.status}`,
+      });
+    }
+
+    const data = await response.json();
+
+    const results = (data.results || []).map((r: any) => ({
+      address: r.address?.freeformAddress,
+      lat: r.position?.lat,
+      lon: r.position?.lon,
+    }));
+
+    return res.json({ results });
+  } catch (err: any) {
+    console.error("Geocode proxy failed:", err);
+    return res.status(500).json({ error: "Failed to fetch geocode data" });
+  }
+});
+
 
 // Configure multer for file uploads
 const upload = multer({
@@ -328,6 +369,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.use(contactRoutes);
   const { adminRoutes } = await import("./admin-routes");
   app.use('/api/admin', adminRoutes);
+  // ✅ Mount geocode proxy route
+  app.use("/api/geocode", geocodeRouter);
 
   registerYouTubeRoutes(app);
 

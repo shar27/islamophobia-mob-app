@@ -8,6 +8,7 @@ import { securityMiddleware, setSecurityHeaders } from "./security";
 import { scheduler } from "./scheduler";
 import { securityHeaders, botDetection, attackDetection } from "./security-middleware";
 import { adminRoutes } from "./admin-routes";
+import { geocodeRouter } from "./routes";
 
 
 const app = express();
@@ -16,22 +17,43 @@ const app = express();
 app.set('trust proxy', 1);
 
 // Security middleware - adjusted for development
-app.use(helmet({
-  contentSecurityPolicy: process.env.NODE_ENV === "development" ? false : {
-    directives: {
-      defaultSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"], // Allow inline scripts for development
-      imgSrc: ["'self'", "data:", "https://*.tile.openstreetmap.org", "https://nominatim.openstreetmap.org"],
-      connectSrc: ["'self'", "https://nominatim.openstreetmap.org", "ws:", "wss:"], // Allow WebSocket connections
-      fontSrc: ["'self'"],
-      objectSrc: ["'none'"],
-      mediaSrc: ["'self'"],
-      frameSrc: ["'self'", "https://www.youtube.com", "https://youtube.com"],
-    },
-  },
-  crossOriginEmbedderPolicy: false // Needed for OpenStreetMap tiles
-}));
+app.use(
+  helmet({
+    contentSecurityPolicy:
+      process.env.NODE_ENV === "production"
+        ? false
+        : {
+            directives: {
+              defaultSrc: ["'self'"],
+              styleSrc: ["'self'", "'unsafe-inline'", "https://unpkg.com"],
+              scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+              imgSrc: [
+                "'self'",
+                "data:",
+                "https://*.tile.openstreetmap.org",
+                "https://nominatim.openstreetmap.org",
+              ],
+              connectSrc: [
+                "'self'",
+                "https://nominatim.openstreetmap.org",
+                "https://atlas.microsoft.com", // ✅ Added Azure Maps domain
+                "ws:",
+                "wss:",
+              ],
+              fontSrc: ["'self'"],
+              objectSrc: ["'none'"],
+              mediaSrc: ["'self'"],
+              frameSrc: [
+                "'self'",
+                "https://www.youtube.com",
+                "https://youtube.com",
+              ],
+            },
+          },
+    crossOriginEmbedderPolicy: false,
+  })
+);
+
 
 // Rate limiting - more permissive for development
 const generalLimiter = rateLimit({
