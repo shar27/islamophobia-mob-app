@@ -63,7 +63,13 @@ export const insertIncidentSchema = createInsertSchema(incidents)
     ]),
     severity: z.enum(["low", "medium", "high"]),
     incidentDate: z.string().min(1),
-    incidentTime: z.string().optional(),
+    severity: z.enum(["low", "medium", "high"]),
+    incidentTime: z.enum([
+      "Morning",
+      "Afternoon",
+      "Evening",
+      "Notsure",
+    ]),
     contactEmail: z
       .string()
       .optional()
