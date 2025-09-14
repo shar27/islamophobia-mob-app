@@ -86,7 +86,7 @@ export default function Home() {
     severities: ["critical", "high", "medium"],
     searchQuery: "",
   });
-  const [showReformAreas, setShowRefordmAreas] = useState(false);
+  const [showReformAreas, setShowReformAreas] = useState(false);
   const [showPlannedMarches, setShowPlannedMarches] = useState(false);
   const [userLocation, setUserLocation] = useState<string>("");
   const [isGettingLocation, setIsGettingLocation] = useState(false);
@@ -103,8 +103,35 @@ export default function Home() {
     "desc",
   );
   const [incidentTypeFilter, setIncidentTypeFilter] = useState<string>("all");
+  // Azure Maps autocomplete state
+  const [locationQuery, setLocationQuery] = useState("");
+  const [locationSuggestions, setLocationSuggestions] = useState<string[]>([]);
+
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
+
+  // Debounced fetch for Azure Maps location suggestions via our backend proxy
+  useEffect(() => {
+    if (!locationQuery || locationQuery.length < 3) {
+      setLocationSuggestions([]);
+      return;
+    }
+
+    const timeout = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/geocode?query=${encodeURIComponent(locationQuery)}`);
+        if (!res.ok) throw new Error(`Geocode API failed with status ${res.status}`);
+        const data = await res.json();
+        setLocationSuggestions(data.results?.map((r: any) => r.address) || []);
+      } catch (err) {
+        console.error("Azure Maps autocomplete failed:", err);
+        setLocationSuggestions([]);
+      }
+    }, 300);
+
+    return () => clearTimeout(timeout);
+  }, [locationQuery]);
+
 
   // Fetch incidents
   const { data: incidents = [], isLoading, error } = useQuery<Incident[]>({
@@ -232,14 +259,14 @@ export default function Home() {
     thisMonth: incidents.filter((i) => {
       const daysDiff = Math.ceil(
         (new Date().getTime() - new Date(i.incidentDate).getTime()) /
-          (1000 * 60 * 60 * 24),
+        (1000 * 60 * 60 * 24),
       );
       return daysDiff <= 30;
     }).length,
     thisWeek: incidents.filter((i) => {
       const daysDiff = Math.ceil(
         (new Date().getTime() - new Date(i.incidentDate).getTime()) /
-          (1000 * 60 * 60 * 24),
+        (1000 * 60 * 60 * 24),
       );
       return daysDiff <= 7;
     }).length,
@@ -257,7 +284,7 @@ export default function Home() {
       incidentType: "verbal", // Default to most common type
       severity: "medium", // Default to medium severity
       incidentDate: new Date().toISOString().split("T")[0], // Today's date
-      incidentTime: "",
+      incidentTime: "Not sure",
       contactEmail: "",
       allowContact: "no",
       mediaFiles: [],
@@ -427,13 +454,12 @@ export default function Home() {
       {/* Regional Risk Banner */}
       {currentRegionRisk && (
         <div
-          className={`px-4 py-3 text-center font-semibold text-white ${
-            currentRegionRisk.riskMultiplier >= 2.0
-              ? "bg-red-600"
-              : currentRegionRisk.riskMultiplier >= 1.5
-                ? "bg-orange-600"
-                : "bg-yellow-600"
-          }`}
+          className={`px-4 py-3 text-center font-semibold text-white ${currentRegionRisk.riskMultiplier >= 2.0
+            ? "bg-red-600"
+            : currentRegionRisk.riskMultiplier >= 1.5
+              ? "bg-orange-600"
+              : "bg-yellow-600"
+            }`}
         >
           ⚠️ You are {Math.round((currentRegionRisk.riskMultiplier - 1) * 100)}%
           more likely to experience abuse in {currentRegionRisk.region}
@@ -451,7 +477,7 @@ export default function Home() {
             <div className="text-sm">
               <strong className="text-red-800">URGENT SAFETY ALERT:</strong>
               <span className="text-red-700 ml-1">
-                
+
               </span>
             </div>
           </div>
@@ -1079,79 +1105,78 @@ export default function Home() {
               {processedIncidents
                 .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
                 .map((incident) => (
-                <div
-                  key={incident.id}
-                  className="p-4 sm:p-6 hover:bg-gray-50 transition-colors"
-                  data-testid={`incident-${incident.id}`}
-                >
-                  <div className="flex items-start space-x-3 sm:space-x-4">
-                    <div
-                      className="w-3 h-3 rounded-full mt-2 flex-shrink-0"
-                      style={{
-                        backgroundColor: getSeverityColor(incident.severity),
-                      }}
-                    ></div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-2 gap-1">
-                        <h3 className="text-sm font-medium text-gray-900 line-clamp-2">
-                          {incident.title}
-                        </h3>
-                        <span className="text-xs text-gray-500 flex-shrink-0">
-                          {formatDate(incident.incidentDate)}
-                        </span>
-                      </div>
-                      <p className="text-sm text-gray-600 mb-2 line-clamp-3">
-                        {incident.description.includes('Source:') ? (
-                          <>
-                            {incident.description.split('Source:')[0].trim()}
-                            <br />
-                            <a 
-                              href={incident.description.split('Source:')[1].trim()} 
-                              target="_blank" 
-                              rel="noopener noreferrer"
-                              className="text-blue-600 hover:text-blue-800 underline text-xs"
-                            >
-                              📰 Read news source
-                            </a>
-                          </>
-                        ) : (
-                          incident.description
-                        )}
-                      </p>
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:space-x-4 text-xs text-gray-500 gap-1 sm:gap-0">
-                        <span className="flex items-center">
-                          <MapPin className="inline h-3 w-3 mr-1" />
-                          {incident.location}
-                        </span>
-                        <span
-                          className={`flex-shrink-0 ${
-                            incident.severity === "critical"
+                  <div
+                    key={incident.id}
+                    className="p-4 sm:p-6 hover:bg-gray-50 transition-colors"
+                    data-testid={`incident-${incident.id}`}
+                  >
+                    <div className="flex items-start space-x-3 sm:space-x-4">
+                      <div
+                        className="w-3 h-3 rounded-full mt-2 flex-shrink-0"
+                        style={{
+                          backgroundColor: getSeverityColor(incident.severity),
+                        }}
+                      ></div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-2 gap-1">
+                          <h3 className="text-sm font-medium text-gray-900 line-clamp-2">
+                            {incident.title}
+                          </h3>
+                          <span className="text-xs text-gray-500 flex-shrink-0">
+                            {formatDate(incident.incidentDate)}
+                          </span>
+                        </div>
+                        <p className="text-sm text-gray-600 mb-2 line-clamp-3">
+                          {incident.description.includes('Source:') ? (
+                            <>
+                              {incident.description.split('Source:')[0].trim()}
+                              <br />
+                              <a
+                                href={incident.description.split('Source:')[1].trim()}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-blue-600 hover:text-blue-800 underline text-xs"
+                              >
+                                📰 Read news source
+                              </a>
+                            </>
+                          ) : (
+                            incident.description
+                          )}
+                        </p>
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:space-x-4 text-xs text-gray-500 gap-1 sm:gap-0">
+                          <span className="flex items-center">
+                            <MapPin className="inline h-3 w-3 mr-1" />
+                            {incident.location}
+                          </span>
+                          <span
+                            className={`flex-shrink-0 ${incident.severity === "critical"
                               ? "text-red-800"
                               : incident.severity === "high"
                                 ? "text-red-600"
                                 : incident.severity === "medium"
                                   ? "text-orange-600"
                                   : "text-green-600"
-                          }`}
-                        >
-                          {incident.severity.charAt(0).toUpperCase() +
-                            incident.severity.slice(1)}{" "}
-                          Severity
-                        </span>
-                        <span className="text-xs bg-gray-100 px-2 py-1 rounded">
-                          {incident.incidentType.charAt(0).toUpperCase() +
-                            incident.incidentType.slice(1)}
-                        </span>
+                              }`}
+                          >
+                            {incident.severity.charAt(0).toUpperCase() +
+                              incident.severity.slice(1)}{" "}
+                            Severity
+                          </span>
+                          <span className="text-xs bg-gray-100 px-2 py-1 rounded">
+                            {incident.incidentType.charAt(0).toUpperCase() +
+                              incident.incidentType.slice(1)}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                ))}
 
               {processedIncidents.length === 0 && !isLoading && (
                 <div className="p-8 text-center text-gray-500">
-                  {incidents.length === 0 
-                    ? "Loading incident data..." 
+                  {incidents.length === 0
+                    ? "Loading incident data..."
                     : "No incidents match your current filters. Try adjusting your criteria."
                   }
                 </div>
@@ -1330,7 +1355,7 @@ export default function Home() {
                     <Input
                       placeholder="Brief summary of the incident"
                       {...field}
-autoFocus
+                      autoFocus
                     />
                   </FormControl>
                   <FormMessage />
@@ -1354,39 +1379,39 @@ autoFocus
                 )}
               />
               <FormField
-  control={form.control}
-  name="incidentTime"
-  render={({ field }) => (
-    <FormItem>
-      <FormLabel>Time of Incident</FormLabel>
-      <Select onValueChange={field.onChange} value={field.value}>
-        <FormControl>
-          <SelectTrigger
-            data-testid="select-incident-time"
-            className="cursor-pointer"
-          >
-            <SelectValue placeholder="Select time of incident" />
-          </SelectTrigger>
-        </FormControl>
-        <SelectContent className="z-[10000]">
-          <SelectItem value="Morning" data-testid="option-morning">
-            Morning
-          </SelectItem>
-          <SelectItem value="Afternoon" data-testid="option-afternoon">
-            Afternoon
-          </SelectItem>
-          <SelectItem value="Evening" data-testid="option-evening">
-            Evening
-          </SelectItem>
-          <SelectItem value="Notsure" data-testid="option-notsure">
-            Not sure
-          </SelectItem>
-        </SelectContent>
-      </Select>
-      <FormMessage />
-    </FormItem>
-  )}
-/>
+                control={form.control}
+                name="incidentTime"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Time of Incident</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger
+                          data-testid="select-incident-time"
+                          className="cursor-pointer"
+                        >
+                          <SelectValue placeholder="Select time of incident" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent className="z-[10000]">
+                        <SelectItem value="Morning" data-testid="option-morning">
+                          Morning
+                        </SelectItem>
+                        <SelectItem value="Afternoon" data-testid="option-afternoon">
+                          Afternoon
+                        </SelectItem>
+                        <SelectItem value="Evening" data-testid="option-evening">
+                          Evening
+                        </SelectItem>
+                        <SelectItem value="Notsure" data-testid="option-notsure">
+                          Not sure
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
             </div>
 
             {/* Location */}
@@ -1396,14 +1421,36 @@ autoFocus
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>Location</FormLabel>
-                  <div className="flex space-x-2">
+                  <div className="flex space-x-2 relative">
                     <FormControl>
-                      <Input
-                        placeholder="e.g., London Bridge Station, Birmingham City Centre"
-                        {...field}
-                        className="flex-1"
-                     autoFocus
-                      />
+                      <div className="relative w-full">
+                        <Input
+                          placeholder="City, area, or specific location"
+                          value={locationQuery}
+                          onChange={(e) => {
+                            setLocationQuery(e.target.value);
+                            field.onChange(e.target.value);
+                          }}
+                          className="flex-1"
+                        />
+                        {locationSuggestions.length > 0 && (
+                          <ul className="absolute left-0 right-0 bg-white border rounded shadow z-50 max-h-64 overflow-auto">
+                            {locationSuggestions.map((suggestion, i) => (
+                              <li
+                                key={i}
+                                className="px-3 py-2 hover:bg-gray-100 cursor-pointer"
+                                onClick={() => {
+                                  field.onChange(suggestion);
+                                  setLocationQuery(suggestion);
+                                  setLocationSuggestions([]);
+                                }}
+                              >
+                                {suggestion}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     </FormControl>
                     <Button
                       type="button"
@@ -1421,6 +1468,8 @@ autoFocus
                       )}
                     </Button>
                   </div>
+
+
                   <p className="text-xs text-gray-500">
                     {userLocation
                       ? `Auto-detected: ${userLocation.substring(0, 50)}${userLocation.length > 50 ? "..." : ""}`

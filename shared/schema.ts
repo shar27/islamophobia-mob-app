@@ -67,8 +67,8 @@ export const insertIncidentSchema = createInsertSchema(incidents)
   "Morning",
   "Afternoon",
   "Evening",
-  "Notsure",
-]).default("Notsure"),
+  "Not sure",
+]).default("Not sure"),
     contactEmail: z
       .string()
       .optional()
