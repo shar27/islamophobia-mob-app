@@ -104,7 +104,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       'Morning',
       'Afternoon',
       'Evening',
-      'Notsure',
+      'Unknown',
     ]),
     body('severity').isIn(['low', 'medium', 'high']),
     body('incidentDate').isISO8601(),

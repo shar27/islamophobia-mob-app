@@ -72,6 +72,13 @@ import "leaflet/dist/leaflet.css";
 
 export default function Home() {
   const { toast } = useToast();
+  // Add this state at the top level of the Home component
+const [formData, setFormData] = useState({
+  postUrl: "",
+  additionalContext: "",
+  submitterEmail: "",
+});
+
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [submittedIncident, setSubmittedIncident] = useState<{
@@ -109,6 +116,8 @@ export default function Home() {
 
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
+
+  
 
   // Debounced fetch for Azure Maps location suggestions via our backend proxy
   useEffect(() => {
@@ -284,7 +293,7 @@ export default function Home() {
       incidentType: "verbal", // Default to most common type
       severity: "medium", // Default to medium severity
       incidentDate: new Date().toISOString().split("T")[0], // Today's date
-      incidentTime: "Not sure",
+      incidentTime: "Unknown",
       contactEmail: "",
       allowContact: "no",
       mediaFiles: [],
@@ -475,7 +484,7 @@ export default function Home() {
               ⚠️
             </div>
             <div className="text-sm">
-              <strong className="text-red-800">URGENT SAFETY ALERT:</strong>
+              <strong className="text-red-800">Stay Vigilant 🔍 </strong>
               <span className="text-red-700 ml-1">
 
               </span>
@@ -526,7 +535,7 @@ export default function Home() {
                 <Plus className="h-4 w-4 mr-2" />
                 Report Incident
               </Button>
-              <SubmitPostModal>
+              <SubmitPostModal formData={formData} setFormData={setFormData}>
                 <Button
                   variant="outline"
                   className="border-primary text-primary hover:bg-primary hover:text-white"
@@ -1404,7 +1413,7 @@ export default function Home() {
                           Evening
                         </SelectItem>
                         <SelectItem value="Notsure" data-testid="option-notsure">
-                          Not sure
+                          Unknown
                         </SelectItem>
                       </SelectContent>
                     </Select>
@@ -1415,70 +1424,66 @@ export default function Home() {
             </div>
 
             {/* Location */}
-            <FormField
-              control={form.control}
-              name="location"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Location</FormLabel>
-                  <div className="flex space-x-2 relative">
-                    <FormControl>
-                      <div className="relative w-full">
-                        <Input
-                          placeholder="City, area, or specific location"
-                          value={locationQuery}
-                          onChange={(e) => {
-                            setLocationQuery(e.target.value);
-                            field.onChange(e.target.value);
-                          }}
-                          className="flex-1"
-                        />
-                        {locationSuggestions.length > 0 && (
-                          <ul className="absolute left-0 right-0 bg-white border rounded shadow z-50 max-h-64 overflow-auto">
-                            {locationSuggestions.map((suggestion, i) => (
-                              <li
-                                key={i}
-                                className="px-3 py-2 hover:bg-gray-100 cursor-pointer"
-                                onClick={() => {
-                                  field.onChange(suggestion);
-                                  setLocationQuery(suggestion);
-                                  setLocationSuggestions([]);
-                                }}
-                              >
-                                {suggestion}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    </FormControl>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={getCurrentLocation}
-                      disabled={isGettingLocation}
-                      className="flex-shrink-0"
-                      data-testid="button-get-location"
-                    >
-                      {isGettingLocation ? (
-                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current"></div>
-                      ) : (
-                        <MapPin className="h-4 w-4" />
-                      )}
-                    </Button>
+            <FormItem>
+              <FormLabel>Location</FormLabel>
+              <div className="flex space-x-2 relative">
+                <FormControl>
+                  <div className="relative w-full">
+                    <Input
+                      placeholder="City, area, or specific location"
+                      value={locationQuery}
+                      onChange={(e) => setLocationQuery(e.target.value)} // only updates local state
+                      onBlur={() => form.setValue("location", locationQuery)} // syncs with RHF only once
+                      className="flex-1"
+                    />
+                    {locationSuggestions.length > 0 && (
+                      <ul className="absolute left-0 right-0 bg-white border rounded shadow z-50 max-h-64 overflow-auto">
+                        {locationSuggestions.map((suggestion, i) => (
+                          <li
+                            key={i}
+                            className="px-3 py-2 hover:bg-gray-100 cursor-pointer"
+                            onClick={() => {
+                              setLocationQuery(suggestion);
+                              form.setValue("location", suggestion); // syncs with RHF immediately
+                              setLocationSuggestions([]);
+                            }}
+                          >
+                            {suggestion}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
+                </FormControl>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={getCurrentLocation}
+                  disabled={isGettingLocation}
+                  className="flex-shrink-0"
+                  data-testid="button-get-location"
+                >
+                  {isGettingLocation ? (
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current"></div>
+                  ) : (
+                    <MapPin className="h-4 w-4" />
+                  )}
+                </Button>
+              </div>
+
+              <p className="text-xs text-gray-500">
+                {userLocation
+                  ? `Auto-detected: ${userLocation.substring(0, 50)}${userLocation.length > 50 ? "..." : ""
+                  }`
+                  : "Click the location button to auto-fill your current location (you can edit after)"}
+              </p>
+
+              <FormMessage /> {/* still shows RHF validation errors */}
+            </FormItem>
 
 
-                  <p className="text-xs text-gray-500">
-                    {userLocation
-                      ? `Auto-detected: ${userLocation.substring(0, 50)}${userLocation.length > 50 ? "..." : ""}`
-                      : "Click the location button to auto-fill your current location (you can edit after)"}
-                  </p>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
 
             {/* Description */}
             <FormField
