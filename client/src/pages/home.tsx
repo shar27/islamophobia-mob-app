@@ -1330,6 +1330,7 @@ export default function Home() {
                     <Input
                       placeholder="Brief summary of the incident"
                       {...field}
+autoFocus
                     />
                   </FormControl>
                   <FormMessage />
@@ -1401,6 +1402,7 @@ export default function Home() {
                         placeholder="e.g., London Bridge Station, Birmingham City Centre"
                         {...field}
                         className="flex-1"
+                     autoFocus
                       />
                     </FormControl>
                     <Button
