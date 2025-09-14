@@ -78,6 +78,7 @@ export default function Upload() {
       title: "",
       description: "",
       location: "",
+      incidentTime: 'Unknown',
       incidentType: "verbal",
       severity: "medium",
       incidentDate: new Date().toISOString().split("T")[0],
@@ -197,18 +198,18 @@ export default function Upload() {
       };
     }
   };
-console.log("[DEBUG] Validation errors:", form.formState.errors);
+  console.log("[DEBUG] Validation errors:", form.formState.errors);
 
   // Submit incident mutation
   const submitIncidentMutation = useMutation({
     mutationFn: async (data: InsertIncident) => {
-    console.log("[DEBUG] Validation errors:", form.formState.errors);
+      console.log("[DEBUG] Validation errors:", form.formState.errors);
 
-    
+
       const coordinates = await geocodeLocation(data.location);
       const formData = {
         ...data,
-        incidentTime: "Notsure",
+        incidentTime: "Unknown",
         mediaFiles: uploadedFiles,
         latitude: coordinates.latitude,
         longitude: coordinates.longitude,
@@ -369,47 +370,81 @@ console.log("[DEBUG] Validation errors:", form.formState.errors);
                       </FormItem>
                     )}
                   />
-
                   <FormField
                     control={form.control}
-                    name="location"
+                    name="incidentTime"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Location</FormLabel>
-                        <FormControl>
-                          <div className="relative">
-                            <Input
-                              placeholder="City, area, or specific location"
-                              value={locationQuery}
-                              onChange={(e) => {
-                                setLocationQuery(e.target.value);
-                                field.onChange(e.target.value);
-                              }}
-                            />
-                            {locationSuggestions.length > 0 && (
-                              <ul className="absolute left-0 right-0 bg-white border rounded shadow z-50">
-                                {locationSuggestions.map((suggestion, i) => (
-                                  <li
-                                    key={i}
-                                    className="px-3 py-2 hover:bg-gray-100 cursor-pointer"
-                                    onClick={() => {
-                                      field.onChange(suggestion);
-                                      setLocationQuery(suggestion);
-                                      setLocationSuggestions([]);
-                                    }}
-                                  >
-                                    {suggestion}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
-                        </FormControl>
+                        <FormLabel>Time of Incident</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value}>
+                          <FormControl>
+                            <SelectTrigger
+                              data-testid="select-incident-time"
+                              className="cursor-pointer"
+                            >
+                              <SelectValue placeholder="Select time of incident" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent className="z-[10000]">
+                            <SelectItem value="Morning" data-testid="option-morning">
+                              Morning
+                            </SelectItem>
+                            <SelectItem value="Afternoon" data-testid="option-afternoon">
+                              Afternoon
+                            </SelectItem>
+                            <SelectItem value="Evening" data-testid="option-evening">
+                              Evening
+                            </SelectItem>
+                            <SelectItem value="Unknown" data-testid="option-notsure">
+                              Unknown
+                            </SelectItem>
+                          </SelectContent>
+                        </Select>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
                 </div>
+                <FormField
+                  control={form.control}
+                  name="location"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Location</FormLabel>
+                      <FormControl>
+                        <div className="relative">
+                          <Input
+                            placeholder="City, area, or specific location"
+                            value={locationQuery}
+                            onChange={(e) => {
+                              setLocationQuery(e.target.value);
+                              field.onChange(e.target.value);
+                            }}
+                          />
+                          {locationSuggestions.length > 0 && (
+                            <ul className="absolute left-0 right-0 bg-white border rounded shadow z-50">
+                              {locationSuggestions.map((suggestion, i) => (
+                                <li
+                                  key={i}
+                                  className="px-3 py-2 hover:bg-gray-100 cursor-pointer"
+                                  onClick={() => {
+                                    field.onChange(suggestion);
+                                    setLocationQuery(suggestion);
+                                    setLocationSuggestions([]);
+                                  }}
+                                >
+                                  {suggestion}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
 
                 <FormField
                   control={form.control}
