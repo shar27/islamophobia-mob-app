@@ -336,6 +336,7 @@ export default function Upload() {
                           <Input
                             placeholder="City, area, or specific location"
                             {...field}
+autoFocus
                           />
                         </FormControl>
                         <FormMessage />
