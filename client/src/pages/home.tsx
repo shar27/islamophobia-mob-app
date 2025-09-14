@@ -451,10 +451,7 @@ export default function Home() {
             <div className="text-sm">
               <strong className="text-red-800">URGENT SAFETY ALERT:</strong>
               <span className="text-red-700 ml-1">
-                Belfast: Anti-immigration march Saturday 30th August 2-5pm.
-                England Defence League & Patriotic Alternative coordinating.
-                Avoid Belfast City Hall area. Police intel suggests targeted
-                harassment.
+                
               </span>
             </div>
           </div>
@@ -1356,18 +1353,39 @@ export default function Home() {
                 )}
               />
               <FormField
-                control={form.control}
-                name="incidentTime"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Time (if known)</FormLabel>
-                    <FormControl>
-                      <Input type="time" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+  control={form.control}
+  name="incidentTime"
+  render={({ field }) => (
+    <FormItem>
+      <FormLabel>Time of Incident</FormLabel>
+      <Select onValueChange={field.onChange} value={field.value}>
+        <FormControl>
+          <SelectTrigger
+            data-testid="select-incident-time"
+            className="cursor-pointer"
+          >
+            <SelectValue placeholder="Select time of incident" />
+          </SelectTrigger>
+        </FormControl>
+        <SelectContent className="z-[10000]">
+          <SelectItem value="Morning" data-testid="option-morning">
+            Morning
+          </SelectItem>
+          <SelectItem value="Afternoon" data-testid="option-afternoon">
+            Afternoon
+          </SelectItem>
+          <SelectItem value="Evening" data-testid="option-evening">
+            Evening
+          </SelectItem>
+          <SelectItem value="Notsure" data-testid="option-notsure">
+            Not sure
+          </SelectItem>
+        </SelectContent>
+      </Select>
+      <FormMessage />
+    </FormItem>
+  )}
+/>
             </div>
 
             {/* Location */}
