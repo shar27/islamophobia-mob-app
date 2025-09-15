@@ -1,4 +1,5 @@
-import { Modal } from "@/components/ui/Modal";
+import React from "react";
+import { Modal } from "@/components/ui/modal";
 import { Form, FormField, FormItem, FormMessage, FormControl, FormLabel } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,7 +8,8 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { MapPin } from "lucide-react";
-import MediaUpload from "@/components/MediaUpload";
+import {MediaUpload} from "@/components/MediaUpload";
+
 
 interface ReportModalProps {
   isOpen: boolean;
