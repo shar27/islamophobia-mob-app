@@ -72,7 +72,7 @@ export const ReportModal = React.memo(function ReportModal({
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
 
           {/* Content Guidelines */}
-          {/*
+          
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
             <h3 className="text-sm font-medium text-blue-900 mb-2">
               Content Guidelines
@@ -84,12 +84,7 @@ export const ReportModal = React.memo(function ReportModal({
               <li>• Reports are reviewed before publication</li>
             </ul>
           </div>
-          */}
-
-          {/* Incident Type */}
-          {/*
-          <FormField ... />
-          */}
+         
 
           {/* Title — ✅ Enabled */}
           <FormField
