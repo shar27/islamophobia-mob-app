@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useState, useRef, useEffect } from "react";
+import Autosuggest from "react-autosuggest";
 import { Modal } from "@/components/ui/modal";
 import { Form, FormField, FormItem, FormMessage, FormControl, FormLabel } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
@@ -8,18 +9,13 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { MapPin } from "lucide-react";
-import {MediaUpload} from "@/components/MediaUpload";
-
+import { MediaUpload } from "@/components/MediaUpload";
 
 interface ReportModalProps {
   isOpen: boolean;
   onClose: () => void;
-  form: any; // RHF form instance
+  form: any;
   onSubmit: (data: any) => void;
-  locationQuery: string;
-  setLocationQuery: (value: string) => void;
-  locationSuggestions: string[];
-  setLocationSuggestions: (suggestions: string[]) => void;
   getCurrentLocation: () => void;
   isGettingLocation: boolean;
   uploadedFiles: any[];
@@ -29,15 +25,11 @@ interface ReportModalProps {
   setIsReportModalOpen: (val: boolean) => void;
 }
 
-export function ReportModal({
+export const ReportModal = React.memo(function ReportModal({
   isOpen,
   onClose,
   form,
   onSubmit,
-  locationQuery,
-  setLocationQuery,
-  locationSuggestions,
-  setLocationSuggestions,
   getCurrentLocation,
   isGettingLocation,
   uploadedFiles,
@@ -46,6 +38,29 @@ export function ReportModal({
   submitIncidentMutation,
   setIsReportModalOpen
 }: ReportModalProps) {
+  const [locationQuery, setLocationQuery] = React.useState("");
+  const [suggestions, setSuggestions] = React.useState<string[]>([]);
+  const searchInput = React.useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen && searchInput.current) {
+      searchInput.current.focus({ preventScroll: true });
+    }
+  }, [isOpen]);
+
+  const fetchSuggestions = async (value: string) => {
+    if (!value || value.length < 3) return [];
+    try {
+      const res = await fetch(`/api/geocode?query=${encodeURIComponent(value)}`);
+      if (!res.ok) throw new Error(`Geocode API failed with status ${res.status}`);
+      const data = await res.json();
+      return data.results?.map((r: any) => r.address) || [];
+    } catch (err) {
+      console.error("Azure Maps autocomplete failed:", err);
+      return [];
+    }
+  };
+
   return (
     <Modal
       isOpen={isOpen}
@@ -55,7 +70,9 @@ export function ReportModal({
     >
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+
           {/* Content Guidelines */}
+          {/*
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
             <h3 className="text-sm font-medium text-blue-900 mb-2">
               Content Guidelines
@@ -67,37 +84,14 @@ export function ReportModal({
               <li>• Reports are reviewed before publication</li>
             </ul>
           </div>
+          */}
 
           {/* Incident Type */}
-          <FormField
-            control={form.control}
-            name="incidentType"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Incident Type</FormLabel>
-                <Select onValueChange={field.onChange} value={field.value}>
-                  <FormControl>
-                    <SelectTrigger className="cursor-pointer">
-                      <SelectValue placeholder="Select incident type" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent className="z-[10000]">
-                    <SelectItem value="verbal">Verbal Harassment</SelectItem>
-                    <SelectItem value="physical">Physical Assault</SelectItem>
-                    <SelectItem value="online">Online Harassment</SelectItem>
-                    <SelectItem value="workplace">Workplace Discrimination</SelectItem>
-                    <SelectItem value="education">Educational Institution</SelectItem>
-                    <SelectItem value="public">Public Service Discrimination</SelectItem>
-                    <SelectItem value="property">Property Damage</SelectItem>
-                    <SelectItem value="other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          {/*
+          <FormField ... />
+          */}
 
-          {/* Title */}
+          {/* Title — ✅ Enabled */}
           <FormField
             control={form.control}
             name="title"
@@ -105,12 +99,69 @@ export function ReportModal({
               <FormItem>
                 <FormLabel>Incident Title</FormLabel>
                 <FormControl>
-                  <Input placeholder="Brief summary of the incident" {...field} autoFocus />
+                  <Input placeholder="Brief summary of the incident" {...field} />
                 </FormControl>
                 <FormMessage />
               </FormItem>
             )}
           />
+
+          {/* Location — ✅ Enabled */}
+          <FormItem>
+            <FormLabel>Location</FormLabel>
+            <div className="flex space-x-2 relative">
+              <FormControl className="flex-1">
+                <Autosuggest
+                  suggestions={suggestions}
+                  onSuggestionsFetchRequested={async ({ value }) => {
+                    setSuggestions(await fetchSuggestions(value));
+                  }}
+                  onSuggestionsClearRequested={() => setSuggestions([])}
+                  getSuggestionValue={(suggestion) => suggestion}
+                  renderSuggestion={(suggestion) => <span>{suggestion}</span>}
+                  inputProps={{
+                    placeholder: "City, area, or specific location",
+                    value: locationQuery,
+                    onChange: (_, { newValue }) => setLocationQuery(newValue),
+                    onBlur: () => form.setValue("location", locationQuery),
+                    ref: searchInput,
+                  }}
+                  onSuggestionSelected={(_, { suggestion }) => {
+                    form.setValue("location", suggestion);
+                  }}
+                  theme={{
+                    container: "relative w-full",
+                    input:
+                      "w-full border border-gray-300 rounded-md p-2 focus:outline-none focus:ring-2 focus:ring-blue-500",
+                    suggestionsContainer:
+                      "absolute z-50 bg-white border rounded shadow max-h-64 overflow-auto mt-1",
+                    suggestion: "px-3 py-2 hover:bg-gray-100 cursor-pointer",
+                    suggestionHighlighted: "bg-gray-200",
+                  }}
+                />
+              </FormControl>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={getCurrentLocation}
+                disabled={isGettingLocation}
+                className="flex-shrink-0"
+              >
+                {isGettingLocation ? (
+                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current"></div>
+                ) : (
+                  <MapPin className="h-4 w-4" />
+                )}
+              </Button>
+            </div>
+            <p className="text-xs text-gray-500">
+              {userLocation
+                ? `Auto-detected: ${userLocation.substring(0, 50)}${userLocation.length > 50 ? "..." : ""}`
+                : "Click the location button to auto-fill your current location (you can edit after)"}
+            </p>
+            <FormMessage />
+          </FormItem>
 
           {/* Date and Time */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -152,64 +203,8 @@ export function ReportModal({
             />
           </div>
 
-          {/* Location */}
-          <FormItem>
-            <FormLabel>Location</FormLabel>
-            <div className="flex space-x-2 relative">
-              <FormControl>
-                <div className="relative w-full">
-                  <Input
-                    placeholder="City, area, or specific location"
-                    value={locationQuery}
-                    onChange={(e) => setLocationQuery(e.target.value)}
-                    onBlur={() => form.setValue("location", locationQuery)}
-                    className="flex-1"
-                  />
-                  {locationSuggestions.length > 0 && (
-                    <ul className="absolute left-0 right-0 bg-white border rounded shadow z-50 max-h-64 overflow-auto">
-                      {locationSuggestions.map((suggestion, i) => (
-                        <li
-                          key={i}
-                          className="px-3 py-2 hover:bg-gray-100 cursor-pointer"
-                          onMouseDown={() => {
-                            setLocationQuery(suggestion);
-                            form.setValue("location", suggestion);
-                            setLocationSuggestions([]);
-                          }}
-                        >
-                          {suggestion}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </FormControl>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={getCurrentLocation}
-                disabled={isGettingLocation}
-                className="flex-shrink-0"
-              >
-                {isGettingLocation ? (
-                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current"></div>
-                ) : (
-                  <MapPin className="h-4 w-4" />
-                )}
-              </Button>
-            </div>
-
-            <p className="text-xs text-gray-500">
-              {userLocation
-                ? `Auto-detected: ${userLocation.substring(0, 50)}${userLocation.length > 50 ? "..." : ""}`
-                : "Click the location button to auto-fill your current location (you can edit after)"}
-            </p>
-            <FormMessage />
-          </FormItem>
-
           {/* Description */}
+          {/* Description — ✅ Enabled now */}
           <FormField
             control={form.control}
             name="description"
@@ -217,7 +212,12 @@ export function ReportModal({
               <FormItem>
                 <FormLabel>Description</FormLabel>
                 <FormControl>
-                  <Textarea rows={4} placeholder="Provide a factual description..." className="resize-none" {...field} />
+                  <Textarea
+                    rows={4}
+                    placeholder="Provide a factual description..."
+                    className="resize-none"
+                    {...field}
+                  />
                 </FormControl>
                 <p className="text-xs text-gray-500">
                   Focus on what happened, when, and where. Avoid identifying specific individuals.
@@ -227,44 +227,39 @@ export function ReportModal({
             )}
           />
 
+
           {/* Severity Assessment */}
+          {/* Incident Type — ✅ Enabled now */}
           <FormField
             control={form.control}
-            name="severity"
+            name="incidentType"
             render={({ field }) => (
-              <FormItem className="space-y-3">
-                <FormLabel>Severity Level</FormLabel>
-                <FormControl>
-                  <RadioGroup onValueChange={field.onChange} value={field.value} className="flex flex-col space-y-2">
-                    <div className="flex items-center space-x-2">
-                      <RadioGroupItem value="low" id="low" />
-                      <Label htmlFor="low" className="text-sm">
-                        Low - Microaggressions, minor discrimination
-                      </Label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <RadioGroupItem value="medium" id="medium" />
-                      <Label htmlFor="medium" className="text-sm">
-                        Medium - Verbal harassment, significant discrimination
-                      </Label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <RadioGroupItem value="high" id="high" />
-                      <Label htmlFor="high" className="text-sm">
-                        High - Threats, physical assault, property damage
-                      </Label>
-                    </div>
-                  </RadioGroup>
-                </FormControl>
+              <FormItem>
+                <FormLabel>Incident Type</FormLabel>
+                <Select onValueChange={field.onChange} value={field.value}>
+                  <FormControl>
+                    <SelectTrigger className="cursor-pointer">
+                      <SelectValue placeholder="Select incident type" />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent className="z-[10000]">
+                    <SelectItem value="verbal">Verbal Harassment</SelectItem>
+                    <SelectItem value="physical">Physical Assault</SelectItem>
+                    <SelectItem value="online">Online Harassment</SelectItem>
+                    <SelectItem value="workplace">Workplace Discrimination</SelectItem>
+                    <SelectItem value="education">Educational Institution</SelectItem>
+                    <SelectItem value="public">Public Service Discrimination</SelectItem>
+                    <SelectItem value="property">Property Damage</SelectItem>
+                    <SelectItem value="other">Other</SelectItem>
+                  </SelectContent>
+                </Select>
                 <FormMessage />
               </FormItem>
             )}
           />
 
-          {/* Media Upload */}
-          <MediaUpload onFilesChange={setUploadedFiles} uploadedFiles={uploadedFiles} />
 
-          {/* Contact Email */}
+        {/* Contact Email — ✅ Enabled */}
           <FormField
             control={form.control}
             name="contactEmail"
@@ -282,7 +277,7 @@ export function ReportModal({
             )}
           />
 
-          {/* Allow Contact */}
+          {/* Allow Contact — ✅ Enabled */}
           <FormField
             control={form.control}
             name="allowContact"
@@ -306,14 +301,16 @@ export function ReportModal({
                   </RadioGroup>
                 </FormControl>
                 <p className="text-xs text-gray-500">
-                  If you choose "Yes", we may reach out for clarification or additional details to improve our documentation.
+                  If you choose "Yes", we may reach out for clarification or additional details.
                 </p>
                 <FormMessage />
               </FormItem>
             )}
           />
 
+
           {/* Disclaimer */}
+          
           <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
             <p className="text-xs text-gray-600">
               By submitting this report, you confirm the information is accurate to the best of your knowledge.
@@ -321,22 +318,14 @@ export function ReportModal({
               This platform is for documentation purposes and does not replace official reporting to authorities.
             </p>
           </div>
+         
 
           {/* Form Actions */}
           <div className="flex space-x-3 pt-4">
-            <Button
-              type="button"
-              variant="outline"
-              className="flex-1"
-              onClick={() => setIsReportModalOpen(false)}
-            >
+            <Button type="button" variant="outline" className="flex-1" onClick={() => setIsReportModalOpen(false)}>
               Cancel
             </Button>
-            <Button
-              type="submit"
-              className="flex-1 bg-primary hover:bg-blue-700"
-              disabled={submitIncidentMutation.isPending}
-            >
+            <Button type="submit" className="flex-1 bg-primary hover:bg-blue-700" disabled={submitIncidentMutation.isPending}>
               {submitIncidentMutation.isPending ? "Submitting..." : "Submit Report"}
             </Button>
           </div>
@@ -344,4 +333,4 @@ export function ReportModal({
       </Form>
     </Modal>
   );
-}
+});

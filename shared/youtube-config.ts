@@ -1,6 +1,6 @@
 // YouTube API Configuration
 export const YOUTUBE_CONFIG = {
-  API_KEY: process.env.YOUTUBE_API_KEY,
+  API_KEY: import.meta.env.VITE_YOUTUBE_API_KEY,
   BASE_URL: "https://www.googleapis.com/youtube/v3",
   
   // Common endpoints

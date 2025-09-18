@@ -73,11 +73,11 @@ import "leaflet/dist/leaflet.css";
 export default function Home() {
   const { toast } = useToast();
   // Add this state at the top level of the Home component
-const [formData, setFormData] = useState({
-  postUrl: "",
-  additionalContext: "",
-  submitterEmail: "",
-});
+  const [formData, setFormData] = useState({
+    postUrl: "",
+    additionalContext: "",
+    submitterEmail: "",
+  });
 
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
@@ -111,36 +111,10 @@ const [formData, setFormData] = useState({
   );
   const [incidentTypeFilter, setIncidentTypeFilter] = useState<string>("all");
   // Azure Maps autocomplete state
-  const [locationQuery, setLocationQuery] = useState("");
-  const [locationSuggestions, setLocationSuggestions] = useState<string[]>([]);
+
 
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
-
-  
-
-  // Debounced fetch for Azure Maps location suggestions via our backend proxy
-  useEffect(() => {
-    if (!locationQuery || locationQuery.length < 3) {
-      setLocationSuggestions([]);
-      return;
-    }
-
-    const timeout = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/geocode?query=${encodeURIComponent(locationQuery)}`);
-        if (!res.ok) throw new Error(`Geocode API failed with status ${res.status}`);
-        const data = await res.json();
-        setLocationSuggestions(data.results?.map((r: any) => r.address) || []);
-      } catch (err) {
-        console.error("Azure Maps autocomplete failed:", err);
-        setLocationSuggestions([]);
-      }
-    }, 300);
-
-    return () => clearTimeout(timeout);
-  }, [locationQuery]);
-
 
   // Fetch incidents
   const { data: incidents = [], isLoading, error } = useQuery<Incident[]>({
@@ -1271,22 +1245,19 @@ const [formData, setFormData] = useState({
 
       {/* Report Modal */}
       <ReportModal
-  isOpen={isReportModalOpen}
-  onClose={() => setIsReportModalOpen(false)}
-  form={form}
-  onSubmit={onSubmit}
-  locationQuery={locationQuery}
-  setLocationQuery={setLocationQuery}
-  locationSuggestions={locationSuggestions}
-  setLocationSuggestions={setLocationSuggestions}
-  getCurrentLocation={getCurrentLocation}
-  isGettingLocation={isGettingLocation}
-  uploadedFiles={uploadedFiles}
-  setUploadedFiles={setUploadedFiles}
-  userLocation={userLocation}
-  submitIncidentMutation={submitIncidentMutation}
-  setIsReportModalOpen={setIsReportModalOpen}
-/>
+        isOpen={isReportModalOpen}
+        onClose={() => setIsReportModalOpen(false)}
+        form={form}
+        onSubmit={onSubmit}
+        getCurrentLocation={getCurrentLocation}
+        isGettingLocation={isGettingLocation}
+        uploadedFiles={uploadedFiles}
+        setUploadedFiles={setUploadedFiles}
+        userLocation={userLocation}
+        submitIncidentMutation={submitIncidentMutation}
+        setIsReportModalOpen={setIsReportModalOpen}
+      />
+
 
       {/* Social Share Modal */}
       <Modal
