@@ -553,7 +553,7 @@ export default function Upload() {
                 </div>
 
                 {/* Media Upload Section */}
-                <div className="border-t pt-6">
+                {/* <div className="border-t pt-6">
                   <h3 className="text-lg font-semibold text-gray-900 mb-4">
                     Video and Photo Evidence
                   </h3>
@@ -561,7 +561,7 @@ export default function Upload() {
                     onFilesChange={setUploadedFiles}
                     uploadedFiles={uploadedFiles}
                   />
-                </div>
+                </div> */}
 
                 {/* Contact Information */}
                 <div className="border-t pt-6">
