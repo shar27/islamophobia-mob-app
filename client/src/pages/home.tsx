@@ -3,6 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { MapContainer, TileLayer, CircleMarker, Popup } from "react-leaflet";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   Shield,
   Plus,
@@ -78,6 +79,7 @@ export default function Home() {
     additionalContext: "",
     submitterEmail: "",
   });
+  const [showMediaModal, setShowMediaModal] = useState(false);
 
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
@@ -88,6 +90,8 @@ export default function Home() {
     shareableUrl?: string;
   } | null>(null);
   const [uploadedFiles, setUploadedFiles] = useState<string[]>([]);
+  const [uploadedMediaFiles, setUploadedMediaFiles] = useState<string[]>([]);
+
   const [selectedFilters, setSelectedFilters] = useState({
     dateRange: "all",
     severities: ["critical", "high", "medium"],
@@ -519,16 +523,28 @@ export default function Home() {
                 </Button>
               </SubmitPostModal>
               <Button
-                onClick={() => {
-                  window.location.href = '/upload';
-                }}
+                onClick={() => setShowMediaModal(true)}
                 variant="outline"
                 className="border-red-500 text-red-600 hover:bg-red-500 hover:text-white"
                 data-testid="button-upload-video"
               >
                 <Video className="h-4 w-4 mr-2" />
-                Upload Video
+                Record
               </Button>
+
+              <Dialog open={showMediaModal} onOpenChange={setShowMediaModal}>
+                <DialogContent className="max-w-3xl">
+                  <DialogHeader>
+                    <DialogTitle>Record & Upload Media</DialogTitle>
+                  </DialogHeader>
+                  <MediaUpload
+                    uploadedFiles={uploadedMediaFiles}
+                    onFilesChange={setUploadedMediaFiles}
+                  />
+                </DialogContent>
+              </Dialog>
+
+
             </div>
           </div>
         </div>

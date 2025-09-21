@@ -200,33 +200,31 @@ export const recordSuccessfulLogin = (ip: string) => {
 };
 
 // Security headers middleware
+// Security headers middleware
+// Security headers middleware
 export const securityHeaders = (req: Request, res: Response, next: NextFunction) => {
-  // Prevent clickjacking
-  res.setHeader('X-Frame-Options', 'DENY');
-  
-  // Prevent MIME type sniffing
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  
-  // Enable XSS protection
-  res.setHeader('X-XSS-Protection', '1; mode=block');
-  
-  // Referrer policy
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  
-  // Content Security Policy for admin pages
-  if (req.path.startsWith('/admin')) {
-    res.setHeader('Content-Security-Policy', 
-      "default-src 'self'; " +
-      "script-src 'self' 'unsafe-inline'; " +
-      "style-src 'self' 'unsafe-inline'; " +
-      "img-src 'self' data: https:; " +
-      "connect-src 'self'; " +
-      "frame-ancestors 'none';"
-    );
-  }
-  
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-XSS-Protection", "1; mode=block");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+
+  const csp = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",                               // ok
+    "media-src 'self' blob: https://*.blob.core.windows.net",          // ✅ add Azure Blob
+    "connect-src 'self' https: ws:",
+    "font-src 'self' data:",
+    "frame-ancestors 'none'"
+  ].join("; ");
+
+  res.setHeader("Content-Security-Policy", csp);
   next();
 };
+
+
+
 
 // Cleanup old login attempts periodically
 setInterval(() => {

@@ -39,5 +39,11 @@ export default defineConfig(async () => {
         deny: ["**/.*"],
       },
     },
+    proxy: {
+    "/api": {
+      target: "http://localhost:5000",
+      changeOrigin: true,
+    },
+  },
   };
 });

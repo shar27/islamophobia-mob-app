@@ -1,5 +1,11 @@
 import 'dotenv/config'
-import { incidents, type Incident, type InsertIncident } from "@shared/schema";
+import {
+  incidents,
+  type Incident,
+  type InsertIncident,
+  // ✅ import the MediaIncident type from your shared schema (media_incidents table)
+  type MediaIncident,
+} from "@shared/schema";
 import { db } from "./db";
 import { eq, gte, lte, and, or, ilike, desc } from "drizzle-orm";
 import crypto from "crypto";
@@ -22,7 +28,6 @@ export interface IStorage {
 function normalizeMediaFiles(input: unknown): string[] | null {
   if (input == null) return null;
 
-  // Already an array → coerce items to strings & trim
   if (Array.isArray(input)) {
     const arr = input
       .map((v) => (typeof v === "string" ? v : String(v)))
@@ -31,18 +36,15 @@ function normalizeMediaFiles(input: unknown): string[] | null {
     return arr.length ? arr : null;
   }
 
-  // Single string (accepts either "https://..." or "{https://...}")
   if (typeof input === "string") {
     const s = input.trim();
     if (!s) return null;
 
-    // Handle accidental "{url}" brace format people paste from PG arrays
     if (s.startsWith("{") && s.endsWith("}")) {
       const inner = s.slice(1, -1).trim();
       return inner ? [inner] : null;
     }
 
-    // Handle JSON-encoded string array if someone sends '["url"]'
     if ((s.startsWith("[") && s.endsWith("]")) || (s.startsWith('"') && s.endsWith('"'))) {
       try {
         const parsed = JSON.parse(s);
@@ -65,13 +67,26 @@ function normalizeMediaFiles(input: unknown): string[] | null {
     return [s];
   }
 
-  // Anything else (object, number, etc.) → stringify single item
   try {
     const s = JSON.stringify(input);
     return s ? [s] : null;
   } catch {
     return null;
   }
+}
+
+/** Coerce incidentTime to the allowed set used by your InsertIncident schema. */
+function normalizeIncidentTime(value: unknown): "Morning" | "Afternoon" | "Evening" | "Unknown" {
+  const v = (typeof value === "string" ? value : "").trim();
+  if (v === "Morning" || v === "Afternoon" || v === "Evening" || v === "Unknown") return v;
+  return "Unknown";
+}
+
+/** Format a date (UTC date string) as YYYY-MM-DD for InsertIncident.incidentDate */
+function ensureDateString(d: Date | string): string {
+  if (d instanceof Date) return d.toISOString();
+  // If it is already a string, assume upstream validated with Zod; still return as is
+  return d;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -102,19 +117,19 @@ export class DatabaseStorage implements IStorage {
 
     const shareableUrl = `${baseHost}/incident/${incidentId}`;
 
-    // ✅ Normalize fields that can be undefined/empty and especially mediaFiles for JSONB
     const normalizedMedia = normalizeMediaFiles((insertIncident as any).mediaFiles);
-    const normalizedIncidentTime =
-      insertIncident.incidentTime && insertIncident.incidentTime.trim().length > 0
-        ? insertIncident.incidentTime
-        : null;
+    const normalizedIncidentTime = normalizeIncidentTime(insertIncident.incidentTime);
 
     const [incident] = await db
       .insert(incidents)
       .values({
         id: incidentId,
         title: insertIncident.title,
-        description: insertIncident.description,
+        // If a caller passes empty description, generate a minimal one server-side
+        description:
+          (insertIncident.description && insertIncident.description.trim().length > 0)
+            ? insertIncident.description
+            : `Reported incident in ${insertIncident.location}.`,
         location: insertIncident.location,
         latitude: insertIncident.latitude,
         longitude: insertIncident.longitude,
@@ -122,9 +137,10 @@ export class DatabaseStorage implements IStorage {
         severity: insertIncident.severity,
         incidentDate: new Date(insertIncident.incidentDate), // ensure Date for Drizzle/PG
         incidentTime: normalizedIncidentTime,
+        // contact fields are optional; allowContact defaults to "no" in schema, but we persist whatever comes
         contactEmail: insertIncident.contactEmail || null,
-        allowContact: insertIncident.allowContact,
-        mediaFiles: normalizedMedia, // ✅ will be serialized as valid JSONB array
+        allowContact: insertIncident.allowContact ?? "no",
+        mediaFiles: normalizedMedia, // serialized as JSONB array
         shareableUrl,
         isApproved: "pending",
       })
@@ -201,3 +217,38 @@ export class DatabaseStorage implements IStorage {
 }
 
 export const storage = new DatabaseStorage();
+
+/**
+ * ✅ Helper used by admin approval flow to copy a media incident into the main incidents table.
+ * We accept coords because media_incidents does not store latitude/longitude.
+ * This DOES NOT alter the IStorage interface or any existing routes.
+ */
+export async function publishMediaIncidentToIncidents(
+  media: MediaIncident,
+  coords: { latitude: number; longitude: number },
+  overrides?: Partial<Pick<
+    InsertIncident,
+    "description" | "incidentType" | "severity" | "incidentTime" | "mediaFiles"
+  >>
+): Promise<Incident> {
+  const incidentDateStr = ensureDateString(media.incidentDate);
+
+  const insertPayload: InsertIncident = {
+    title: media.title,
+    description:
+      overrides?.description ??
+      `Reported incident: ${media.title} — ${media.location}.`,
+    location: media.location,
+    latitude: coords.latitude,
+    longitude: coords.longitude,
+    incidentType: (overrides?.incidentType ?? (media.incidentType as any) ?? "verbal") as InsertIncident["incidentType"],
+    severity: (overrides?.severity ?? (media.severity as any) ?? "medium") as InsertIncident["severity"],
+    incidentDate: incidentDateStr,
+    incidentTime: normalizeIncidentTime(overrides?.incidentTime ?? media.incidentTime),
+    allowContact: "no", // ✅ explicitly add default
+    mediaFiles: overrides?.mediaFiles ?? (media.mediaFiles ?? []),
+  };
+
+  return storage.createIncident(insertPayload);
+}
+
