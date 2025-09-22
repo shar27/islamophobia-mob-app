@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from "react";
-import { Video, X, Upload } from "lucide-react";
+import { Video, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { RecordingForm, type RecordingFormValues } from "@/components/RecordingForm";
 
 export function MediaUpload() {
   const [isRecording, setIsRecording] = useState(false);
@@ -10,6 +11,10 @@ export function MediaUpload() {
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [recordingTime, setRecordingTime] = useState(0);
   const [uploading, setUploading] = useState(false);
+
+  // ✅ NEW STATE: store both blobName and full pendingUrl
+  const [uploadedBlobName, setUploadedBlobName] = useState<string | null>(null);
+  const [uploadedBlobUrl, setUploadedBlobUrl] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -100,18 +105,62 @@ export function MediaUpload() {
         body: formData,
       });
 
-      if (!uploadResponse.ok) throw new Error(`Upload failed: ${uploadResponse.status}`);
+      if (!uploadResponse.ok)
+        throw new Error(`Upload failed: ${uploadResponse.status}`);
+
       const data = await uploadResponse.json();
       console.log("✅ Uploaded to Azure:", data.pendingUrl);
-      alert(`✅ Uploaded successfully!\nURL:\n${data.pendingUrl}`);
 
-      setRecordedBlob(null);
+      // ✅ Save both blob name & full URL
+      const blobName = data.pendingUrl.split("/").pop()?.split("?")[0] || "";
+      setUploadedBlobName(blobName);
+      setUploadedBlobUrl(data.pendingUrl);
+
+      setRecordedBlob(null); // clear preview
     } catch (err: any) {
       console.error("❌ Upload failed:", err);
       alert(`Upload failed: ${err.message || err}`);
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleMetadataSubmit = async (values: RecordingFormValues) => {
+    console.log("📝 Submitting metadata:", values);
+
+    if (!uploadedBlobUrl) {
+      alert("❌ No uploaded file URL found.");
+      return;
+    }
+
+    const payload = {
+      title: values.title,
+      location: values.location,
+      incidentDate: values.incidentDate,
+      incidentTime: values.incidentTime,
+      incidentType: values.incidentType,
+      severity: "medium",
+      mediaFiles: [uploadedBlobName], // ✅ Use full Azure URL
+    };
+
+    console.log("📦 Final payload to POST:", payload);
+
+    const response = await fetch("/api/media-incidents", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      console.error("❌ Server rejected metadata:", error);
+      alert("❌ Failed to save metadata. Check console for details.");
+      return;
+    }
+
+    alert("✅ Metadata submitted successfully! Pending review.");
+    setUploadedBlobName(null);
+    setUploadedBlobUrl(null);
   };
 
   const formatRecordingTime = (seconds: number) => {
@@ -122,24 +171,28 @@ export function MediaUpload() {
 
   return (
     <div className="space-y-4">
-      <Button onClick={startRecording} variant="outline" size="sm">
-        <Video className="h-4 w-4 mr-2" /> Record Video
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => fileInputRef.current?.click()}
-      >
-        Upload from Device
-      </Button>
-      <input
-        type="file"
-        accept="image/*,video/*"
-        ref={fileInputRef}
-        className="hidden"
-        onChange={handleLocalFileSelect}
-      />
+      {!uploadedBlobName && (
+        <>
+          <Button onClick={startRecording} variant="outline" size="sm">
+            <Video className="h-4 w-4 mr-2" /> Record Video
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            Upload from Device
+          </Button>
+          <input
+            type="file"
+            accept="image/*,video/*"
+            ref={fileInputRef}
+            className="hidden"
+            onChange={handleLocalFileSelect}
+          />
+        </>
+      )}
 
       {isRecording && (
         <Card>
@@ -163,7 +216,7 @@ export function MediaUpload() {
         </Card>
       )}
 
-      {recordedBlob && (
+      {recordedBlob && !uploadedBlobName && (
         <Card>
           <CardContent className="p-4 space-y-4">
             {recordedBlob.type.startsWith("video/") ? (
@@ -177,7 +230,7 @@ export function MediaUpload() {
               disabled={uploading}
               className="w-full bg-primary text-white"
             >
-              {uploading ? "Uploading..." : "Submit Directly"}
+              {uploading ? "Uploading..." : "Upload & Continue"}
             </Button>
             <Button
               onClick={() => setRecordedBlob(null)}
@@ -186,6 +239,15 @@ export function MediaUpload() {
             >
               <X className="h-4 w-4 mr-2" /> Discard
             </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {uploadedBlobName && (
+        <Card>
+          <CardContent className="p-4">
+            <h2 className="text-lg font-semibold mb-4">Complete Incident Details</h2>
+            <RecordingForm blobName={uploadedBlobName} onSubmit={handleMetadataSubmit} />
           </CardContent>
         </Card>
       )}

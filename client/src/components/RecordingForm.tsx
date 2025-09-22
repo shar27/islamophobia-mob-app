@@ -1,36 +1,66 @@
-// src/components/IncidentForm.tsx
+// src/components/RecordingForm.tsx
 import React from "react";
-import { Form, FormField, FormItem, FormMessage, FormControl, FormLabel } from "@/components/ui/form";
+import { z } from "zod";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  Form,
+  FormField,
+  FormItem,
+  FormMessage,
+  FormControl,
+  FormLabel,
+} from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import Autosuggest from "react-autosuggest";
 import { MapPin } from "lucide-react";
 
-interface IncidentFormProps {
-  form: any;
-  onSubmit: (values: any) => void;
+// ✅ Define schema for validation
+const RecordingFormSchema = z.object({
+  blobName: z.string().min(1, "Missing blob name — recording not found"),
+  title: z.string().min(3, "Title must be at least 3 characters"),
+  location: z.string().min(3, "Please specify a location"),
+  incidentDate: z.string().min(1, "Please select a date"),
+  incidentTime: z.enum(["Morning", "Afternoon", "Evening", "Unknown"]),
+  incidentType: z.string().min(1, "Select a type"),
+});
+
+// ✅ Infer TS type from Zod schema
+export type RecordingFormValues = z.infer<typeof RecordingFormSchema>;
+
+interface RecordingFormProps {
+  blobName: string;
+  onSubmit: (values: RecordingFormValues) => void;
   getCurrentLocation?: () => void;
   isGettingLocation?: boolean;
   userLocation?: string;
-  submitIncidentMutation?: any;
   showCancel?: boolean;
   onCancel?: () => void;
 }
 
-export function IncidentForm({
-  form,
+export function RecordingForm({
+  blobName,
   onSubmit,
   getCurrentLocation,
   isGettingLocation,
   userLocation,
-  submitIncidentMutation,
   showCancel = false,
-  onCancel
-}: IncidentFormProps) {
+  onCancel,
+}: RecordingFormProps) {
+  const form = useForm<RecordingFormValues>({
+    resolver: zodResolver(RecordingFormSchema),
+    defaultValues: {
+      blobName,
+      title: "",
+      location: "",
+      incidentDate: "",
+      incidentTime: "Unknown",
+      incidentType: "",
+    },
+  });
+
   const [locationQuery, setLocationQuery] = React.useState("");
   const [suggestions, setSuggestions] = React.useState<string[]>([]);
   const searchInput = React.useRef<HTMLInputElement | null>(null);
@@ -50,7 +80,13 @@ export function IncidentForm({
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+      <form
+        onSubmit={form.handleSubmit(onSubmit)}
+        className="space-y-6"
+      >
+        {/* ✅ Hidden field for blob name */}
+        <input type="hidden" {...form.register("blobName")} value={blobName} />
+
         {/* Title */}
         <FormField
           control={form.control}
@@ -82,12 +118,16 @@ export function IncidentForm({
                 inputProps={{
                   placeholder: "City, area, or specific location",
                   value: locationQuery,
-                  onChange: (_, { newValue }) => setLocationQuery(newValue),
+                  onChange: (_, { newValue }) => {
+                    setLocationQuery(newValue);
+                    form.setValue("location", newValue);
+                  },
                   onBlur: () => form.setValue("location", locationQuery),
                   ref: searchInput,
                 }}
                 onSuggestionSelected={(_, { suggestion }) => {
                   form.setValue("location", suggestion);
+                  setLocationQuery(suggestion);
                 }}
                 theme={{
                   container: "relative w-full",
@@ -165,7 +205,6 @@ export function IncidentForm({
           )}
         />
 
-
         {/* Incident Type */}
         <FormField
           control={form.control}
@@ -195,7 +234,6 @@ export function IncidentForm({
           )}
         />
 
-
         {/* Actions */}
         <div className="flex space-x-3 pt-4">
           {showCancel && (
@@ -203,8 +241,8 @@ export function IncidentForm({
               Cancel
             </Button>
           )}
-          <Button type="submit" className="flex-1 bg-primary hover:bg-blue-700" disabled={submitIncidentMutation?.isPending}>
-            {submitIncidentMutation?.isPending ? "Submitting..." : "Submit Incident"}
+          <Button type="submit" className="flex-1 bg-primary hover:bg-blue-700">
+            Submit Incident
           </Button>
         </div>
       </form>

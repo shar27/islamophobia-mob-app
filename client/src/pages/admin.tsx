@@ -52,35 +52,55 @@ export default function AdminPage() {
     queryKey: ["/api/admin/incidents/all"],
     enabled: isAuthenticated,
   });
-const { 
-  data: pendingMedia = [], 
-  refetch: refetchPendingMedia, 
-  isFetching, 
-  isError, 
-  error: pendingMediaError 
-} = useQuery({
-  queryKey: ["/api/admin/media/pending"],
-  queryFn: async () => {
-    console.log("📡 Fetching pending media...");
-    const res = await fetch("/api/admin/media/pending");
-    if (!res.ok) throw new Error("Failed to fetch pending media");
-    const data = await res.json();
-    console.log("✅ Media fetched:", data);
-    return data.blobs || [];
-  },
-  enabled: isAuthenticated,
-});
+  const {
+    data: pendingMedia = [],
+    refetch: refetchPendingMedia,
+    isFetching,
+    isError,
+    error: pendingMediaError
+  } = useQuery({
+    queryKey: ["/api/admin/media/pending"],
+    queryFn: async () => {
+      console.log("📡 Fetching pending media...");
+      const res = await fetch("/api/admin/media/pending");
+      if (!res.ok) throw new Error("Failed to fetch pending media");
+      const data = await res.json();
+      console.log("✅ Media fetched:", data);
+      return data.blobs || [];
+    },
+    enabled: isAuthenticated,
+  });
 
 
 
-  const approveMedia = async (blobName: string) => {
+ const approveMedia = async (item: any) => {
+  try {
     const res = await fetch("/api/admin/media/publish", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ blobName }),
+      body: JSON.stringify({
+        blobName: item.name,
+        title: item.title || "Untitled Incident",
+        location: item.location || "Unknown",
+        incidentDate: item.incidentDate || new Date().toISOString(),
+        incidentTime: item.incidentTime || "Unknown",
+        incidentType: item.incidentType || "verbal",
+        severity: item.severity || "medium",
+      }),
     });
-    if (res.ok) refetchPendingMedia();
-  };
+
+    if (!res.ok) throw new Error(`Failed to approve media: ${res.statusText}`);
+
+    const data = await res.json();
+    console.log("✅ Published & inserted incident:", data.createdIncident);
+
+    refetchPendingMedia();
+  } catch (err) {
+    console.error("❌ Approve media failed:", err);
+    alert("Failed to approve media. Check console for details.");
+  }
+};
+
 
   const rejectMedia = async (blobName: string) => {
     const res = await fetch(`/api/admin/media/pending/${encodeURIComponent(blobName)}`, {
@@ -258,7 +278,7 @@ const {
   const getSourceBadge = (incident: any) => {
     if (incident.sourceUrl) {
       if (incident.sourceUrl.includes("twitter.com"))
-        return <Badge variant="outline" className="bg-blue-50">Twitter</Badge>;
+        return <Badge variant="outline" className="bg-blue-50">X</Badge>;
       if (incident.sourceUrl.includes("instagram.com"))
         return <Badge variant="outline" className="bg-pink-50">Instagram</Badge>;
       if (incident.sourceUrl.includes("facebook.com"))
@@ -422,8 +442,32 @@ const {
                         ) : (
                           <img src={item.url} alt={item.name} className="w-full rounded" />
                         )}
+                        <div className="mt-3 text-sm text-gray-700 space-y-1">
+                          {item.title && <p><strong>Title:</strong> {item.title}</p>}
+                          {item.location && <p><strong>Location:</strong> {item.location}</p>}
+                          {item.incidentDate && (
+                            <p><strong>Date:</strong> {new Date(item.incidentDate).toLocaleDateString()}</p>
+                          )}
+                          {item.incidentTime && <p><strong>Time:</strong> {item.incidentTime}</p>}
+                          {item.incidentType && <p><strong>Type:</strong> {item.incidentType}</p>}
+                          {item.severity && (
+                            <p>
+                              <strong>Severity:</strong>{" "}
+                              <span className={`font-semibold ${item.severity === "critical"
+                                  ? "text-red-700"
+                                  : item.severity === "high"
+                                    ? "text-red-500"
+                                    : item.severity === "medium"
+                                      ? "text-orange-500"
+                                      : "text-green-600"
+                                }`}>
+                                {item.severity}
+                              </span>
+                            </p>
+                          )}
+                        </div>
                         <div className="flex gap-2 mt-3">
-                          <Button size="sm" onClick={() => approveMedia(item.name)}>Approve</Button>
+                          <Button size="sm" onClick={() => approveMedia(item)}>Approve</Button>
                           <Button size="sm" variant="destructive" onClick={() => rejectMedia(item.name)}>Reject</Button>
                         </div>
                       </CardContent>

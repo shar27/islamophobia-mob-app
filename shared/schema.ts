@@ -141,7 +141,7 @@ export const insertMediaIncidentSchema = createInsertSchema(mediaIncidents)
       "other",
     ]).default("verbal"),
     severity: z.enum(["low", "medium", "high"]).default("medium"),
-    mediaFiles: z.array(z.string().url()).nonempty(),
+mediaFiles: z.array(z.string()).nonempty(),
   });
 
 export type InsertMediaIncident = z.infer<typeof insertMediaIncidentSchema>;

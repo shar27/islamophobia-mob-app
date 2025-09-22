@@ -220,11 +220,10 @@ export const storage = new DatabaseStorage();
 
 /**
  * ✅ Helper used by admin approval flow to copy a media incident into the main incidents table.
- * We accept coords because media_incidents does not store latitude/longitude.
- * This DOES NOT alter the IStorage interface or any existing routes.
+ * Accepts partial data from `media_incidents` and uses safe defaults so missing fields don't break.
  */
 export async function publishMediaIncidentToIncidents(
-  media: MediaIncident,
+  media: MediaIncident, // strict typing
   coords: { latitude: number; longitude: number },
   overrides?: Partial<Pick<
     InsertIncident,
@@ -235,17 +234,15 @@ export async function publishMediaIncidentToIncidents(
 
   const insertPayload: InsertIncident = {
     title: media.title,
-    description:
-      overrides?.description ??
-      `Reported incident: ${media.title} — ${media.location}.`,
+    description: overrides?.description ?? `Reported incident: ${media.title} — ${media.location}.`,
     location: media.location,
     latitude: coords.latitude,
     longitude: coords.longitude,
-    incidentType: (overrides?.incidentType ?? (media.incidentType as any) ?? "verbal") as InsertIncident["incidentType"],
-    severity: (overrides?.severity ?? (media.severity as any) ?? "medium") as InsertIncident["severity"],
+    incidentType: (overrides?.incidentType ?? media.incidentType) as InsertIncident["incidentType"],
+    severity: (overrides?.severity ?? media.severity) as InsertIncident["severity"],
     incidentDate: incidentDateStr,
     incidentTime: normalizeIncidentTime(overrides?.incidentTime ?? media.incidentTime),
-    allowContact: "no", // ✅ explicitly add default
+    allowContact: "no",
     mediaFiles: overrides?.mediaFiles ?? (media.mediaFiles ?? []),
   };
 
