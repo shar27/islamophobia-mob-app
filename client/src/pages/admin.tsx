@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -26,8 +26,9 @@ export default function AdminPage() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [publishing, setPublishing] = useState(false);
 
-  // Simple admin login
+  // --- Simple admin login
   const handleAuth = async () => {
     try {
       const response = await fetch("/api/admin/auth", {
@@ -48,16 +49,16 @@ export default function AdminPage() {
     }
   };
 
+  // --- Incidents (all) for the admin tabs
   const { data: allIncidents = [], isLoading } = useQuery({
     queryKey: ["/api/admin/incidents/all"],
     enabled: isAuthenticated,
   });
+
+  // --- Pending media blobs (Azure "pending" container)
   const {
     data: pendingMedia = [],
     refetch: refetchPendingMedia,
-    isFetching,
-    isError,
-    error: pendingMediaError
   } = useQuery({
     queryKey: ["/api/admin/media/pending"],
     queryFn: async () => {
@@ -71,37 +72,129 @@ export default function AdminPage() {
     enabled: isAuthenticated,
   });
 
+  // -------------- Unified Approve Flow --------------
 
+  // Guards to detect what is being approved
+  function isPendingMedia(item: any): item is { name: string; url: string } {
+    return !!item && typeof item.name === "string" && typeof item.url === "string";
+  }
+  function isIncident(item: any): item is { id: string } {
+    return !!item && typeof item.id === "string";
+  }
 
- const approveMedia = async (item: any) => {
-  try {
+  async function approveIncidentById(id: string) {
+    const res = await fetch(`/api/admin/incidents/${id}/approval`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ status: "approved" }),
+    });
+    if (!res.ok) throw new Error(`Approval failed (${res.status}): ${await res.text()}`);
+  }
+
+  async function rejectIncidentById(id: string) {
+    const res = await fetch(`/api/admin/incidents/${id}/approval`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ status: "rejected" }),
+    });
+    if (!res.ok) throw new Error(`Rejection failed (${res.status}): ${await res.text()}`);
+  }
+
+  // (Optional) small helper to geocode if your publish route doesn't do it server-side
+  const geocodeLocation = async (location: string) => {
+    try {
+      const response = await fetch(`/api/geocode?query=${encodeURIComponent(location)}`);
+      if (!response.ok) throw new Error(`Geocode API failed with status ${response.status}`);
+      const data = await response.json();
+      if (data.results && data.results.length > 0) {
+        const r = data.results[0];
+        return { latitude: r.lat, longitude: r.lon };
+      }
+    } catch (e) {
+      console.warn("Geocode error:", e);
+    }
+    // Sensible default → central London
+    return { latitude: 51.5074, longitude: -0.1278 };
+  };
+
+  // Pending media → publish to public, insert into incidents, then approve that new incident
+  async function publishPendingMedia(item: any) {
+    const coords = await geocodeLocation(item.location || "Unknown");
+    const payload = {
+      blobName: item.name,
+      title: item.title || "Incident Recording",
+      location: item.location || "Unknown",
+      incidentDate: item.incidentDate || new Date().toISOString(),
+      incidentTime: item.incidentTime || "Unknown",
+      incidentType: item.incidentType || "verbal",
+      severity: item.severity || "medium",
+      description: "Video evidence for gallery uploading",
+      allowContact: "no",
+      contactEmail: "",
+      // If your canonical backend route accepts coords, include them:
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+    };
+
+    // IMPORTANT: This path should hit your canonical route that:
+    // - copies pending -> public
+    // - inserts into incidents (returns createdIncident)
     const res = await fetch("/api/admin/media/publish", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        blobName: item.name,
-        title: item.title || "Untitled Incident",
-        location: item.location || "Unknown",
-        incidentDate: item.incidentDate || new Date().toISOString(),
-        incidentTime: item.incidentTime || "Unknown",
-        incidentType: item.incidentType || "verbal",
-        severity: item.severity || "medium",
-      }),
+      body: JSON.stringify(payload),
     });
 
-    if (!res.ok) throw new Error(`Failed to approve media: ${res.statusText}`);
+    const text = await res.text();
+    console.log("📊 Publish response status:", res.status);
+    console.log("📊 Publish response text:", text);
 
-    const data = await res.json();
-    console.log("✅ Published & inserted incident:", data.createdIncident);
+    if (!res.ok) throw new Error(text || "Failed to publish media");
 
-    refetchPendingMedia();
-  } catch (err) {
-    console.error("❌ Approve media failed:", err);
-    alert("Failed to approve media. Check console for details.");
+    const data = JSON.parse(text);
+    return data?.createdIncident?.id as string | undefined;
   }
-};
 
+  // The single handler used by both "Approve Incident" and "Approve Media"
+  const approve = async (item: any) => {
+    try {
+      setPublishing(true);
 
+      if (isIncident(item)) {
+        // YouTube/TikTok / normal incident → simple approve by ID
+        await approveIncidentById(item.id);
+      } else if (isPendingMedia(item)) {
+        // Azure pending blob → publish then approve the newly created incident
+        const newIncidentId = await publishPendingMedia(item);
+        if (newIncidentId) {
+          try {
+            await approveIncidentById(newIncidentId);
+          } catch (e) {
+            // If your backend already marks published incidents as approved, this can be ignored
+            console.warn("Approve newly created incident failed (may already be approved):", e);
+          }
+        }
+      } else {
+        throw new Error("Unknown item type to approve");
+      }
+
+      // Refresh both lists (map + gallery read these)
+      refetchPendingMedia();
+      queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/incidents/all"] });
+
+      alert("✅ Approved!");
+    } catch (err: any) {
+      console.error("❌ Approve failed:", err);
+      alert(`Approval failed: ${err.message}`);
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  // --- Reject a pending blob (delete from pending container listing)
   const rejectMedia = async (blobName: string) => {
     const res = await fetch(`/api/admin/media/pending/${encodeURIComponent(blobName)}`, {
       method: "DELETE",
@@ -109,75 +202,27 @@ export default function AdminPage() {
     if (res.ok) refetchPendingMedia();
   };
 
-  const approveMutation = useMutation({
-    mutationFn: async ({
-      id,
-      action,
-    }: {
-      id: string;
-      action: "approve" | "reject";
-    }) => {
-      const status = action === "approve" ? "approved" : "rejected";
-      console.log("🔄 calling approval", { id, status });
+  // --- Delete (approved) incident
+  async function deleteIncidentById(id: string) {
+  // Grab the incident from the admin cache to get its mediaFiles
+  const all = (queryClient.getQueryData<any[]>(["/api/admin/incidents/all"]) ?? []);
+  const incident = all.find(i => i.id === id);
 
-      // First approve/reject incident
-      const approvalResponse = await fetch(`/api/admin/incidents/${id}/approval`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ status }),
-      });
-
-      if (!approvalResponse.ok) {
-        const text = await approvalResponse.text();
-        throw new Error(`Approval failed (${approvalResponse.status}): ${text}`);
+  // Best-effort: remove public blobs
+  if (incident?.mediaFiles) {
+    for (const url of incident.mediaFiles) {
+      const m = url.match(/\/public-incidents\/([^?]+)/);
+      if (m) {
+        await fetch(`/api/admin/media/public/${encodeURIComponent(m[1])}`, { method: "DELETE" });
       }
+    }
+  }
 
-      // If approved, publish pending media files
-      if (status === "approved") {
-        const incident = (allIncidents as any[]).find((i) => i.id === id);
-        if (incident?.mediaFiles?.length > 0) {
-          for (const file of incident.mediaFiles) {
-            const blobName = file.split("/").pop();
-            if (blobName) {
-              console.log("📤 Publishing blob:", blobName);
-              const publishResponse = await fetch("/api/admin/media/publish", {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ blobName }),
-              });
-
-              if (!publishResponse.ok) {
-                console.error("❌ Failed to publish blob", blobName);
-                throw new Error("Failed to publish media file");
-              }
-            }
-          }
-        }
-      }
-
-      return approvalResponse;
-    },
-    onError: (err) => {
-      console.error("❌ approval error", err);
-      alert(String(err));
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/incidents/all"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/pending-incidents"] });
-    },
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      return apiRequest("DELETE", `/api/incidents/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/incidents/all"] });
-    },
-  });
+  // Now remove the DB row
+  await apiRequest("DELETE", `/api/incidents/${id}`);
+  queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
+  queryClient.invalidateQueries({ queryKey: ["/api/incidents/all"] });
+}
 
   if (!isAuthenticated) {
     return (
@@ -310,8 +355,8 @@ export default function AdminPage() {
                   size="sm"
                   variant="outline"
                   className="border-green-600 text-green-600 hover:bg-green-600 hover:text-white"
-                  onClick={() => approveMutation.mutate({ id: incident.id, action: "approve" })}
-                  disabled={approveMutation.isPending}
+                  onClick={() => approve(incident)}
+                  disabled={publishing}
                 >
                   <CheckCircle className="h-4 w-4 mr-1" /> Approve
                 </Button>
@@ -319,8 +364,18 @@ export default function AdminPage() {
                   size="sm"
                   variant="outline"
                   className="border-red-600 text-red-600 hover:bg-red-600 hover:text-white"
-                  onClick={() => approveMutation.mutate({ id: incident.id, action: "reject" })}
-                  disabled={approveMutation.isPending}
+                  onClick={async () => {
+                    try {
+                      setPublishing(true);
+                      await rejectIncidentById(incident.id);
+                      queryClient.invalidateQueries({ queryKey: ["/api/admin/incidents/all"] });
+                    } catch (e: any) {
+                      alert(`Reject failed: ${e.message}`);
+                    } finally {
+                      setPublishing(false);
+                    }
+                  }}
+                  disabled={publishing}
                 >
                   <XCircle className="h-4 w-4 mr-1" /> Reject
                 </Button>
@@ -333,8 +388,18 @@ export default function AdminPage() {
                   size="sm"
                   variant="outline"
                   className="border-red-600 text-red-600 hover:bg-red-600 hover:text-white"
-                  onClick={() => deleteMutation.mutate(incident.id)}
-                  disabled={deleteMutation.isPending}
+                  onClick={async () => {
+                    try {
+                      setPublishing(true);
+                      await deleteIncidentById(incident.id);
+                      queryClient.invalidateQueries({ queryKey: ["/api/admin/incidents/all"] });
+                    } catch (e: any) {
+                      alert(`Delete failed: ${e.message}`);
+                    } finally {
+                      setPublishing(false);
+                    }
+                  }}
+                  disabled={publishing}
                 >
                   <Trash2 className="h-4 w-4 mr-1" /> Delete
                 </Button>
@@ -425,7 +490,7 @@ export default function AdminPage() {
                 </div>
               )}
 
-              {/* ✅ NEW SECTION: Pending Media Uploads */}
+              {/* Pending Media Uploads (blobs) */}
               <div className="mt-10">
                 <h3 className="text-lg font-medium text-gray-900 mb-4">Pending Media Uploads</h3>
                 {pendingMedia.length === 0 ? (
@@ -454,12 +519,12 @@ export default function AdminPage() {
                             <p>
                               <strong>Severity:</strong>{" "}
                               <span className={`font-semibold ${item.severity === "critical"
-                                  ? "text-red-700"
-                                  : item.severity === "high"
-                                    ? "text-red-500"
-                                    : item.severity === "medium"
-                                      ? "text-orange-500"
-                                      : "text-green-600"
+                                ? "text-red-700"
+                                : item.severity === "high"
+                                  ? "text-red-500"
+                                  : item.severity === "medium"
+                                    ? "text-orange-500"
+                                    : "text-green-600"
                                 }`}>
                                 {item.severity}
                               </span>
@@ -467,18 +532,20 @@ export default function AdminPage() {
                           )}
                         </div>
                         <div className="flex gap-2 mt-3">
-                          <Button size="sm" onClick={() => approveMedia(item)}>Approve</Button>
-                          <Button size="sm" variant="destructive" onClick={() => rejectMedia(item.name)}>Reject</Button>
+                          <Button size="sm" onClick={() => approve(item)} disabled={publishing}>
+                            {publishing ? "Publishing..." : "Approve"}
+                          </Button>
+
+                          <Button size="sm" variant="destructive" onClick={() => rejectMedia(item.name)}>
+                            Reject
+                          </Button>
                         </div>
                       </CardContent>
                     </Card>
                   ))
                 )}
               </div>
-
-
             </TabsContent>
-
 
             <TabsContent value="approved" className="mt-6">
               {approvedIncidents.length === 0 ? (

@@ -1,29 +1,28 @@
-import 'dotenv/config'
-import { Router } from 'express';
-import { 
-  
-  loginRateLimit, 
-  bruteForceProtection, 
-  botDetection, 
-  attackDetection,
+import "dotenv/config";
+import { Router } from "express";
+import {
+  loginRateLimit,
+  bruteForceProtection,
+  botDetection,
   recordFailedLogin,
-  recordSuccessfulLogin
-} from './security-middleware';
-import { 
-  BlobServiceClient, 
-  StorageSharedKeyCredential, 
-  generateBlobSASQueryParameters, 
-  BlobSASPermissions 
+  recordSuccessfulLogin,
+} from "./security-middleware";
+import {
+  BlobServiceClient,
+  StorageSharedKeyCredential,
 } from "@azure/storage-blob";
-import { inArray } from 'drizzle-orm';
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 const router = Router();
 
+/** ==== ENV / AZURE CONFIG ==== */
 const STORAGE_ACCOUNT = process.env.AZURE_STORAGE_ACCOUNT || "";
 const STORAGE_KEY = process.env.AZURE_STORAGE_KEY || "";
 const PENDING_CONTAINER = process.env.PENDING_CONTAINER || "pending-incidents";
-const SAS_TOKEN = process.env.AZURE_PENDING_SAS_TOKEN!;
+const PUBLIC_CONTAINER = process.env.PUBLIC_CONTAINER || "public-incidents";
+
+const PENDING_SAS_TOKEN = process.env.AZURE_PENDING_SAS_TOKEN!;
+const PUBLIC_SAS_TOKEN = process.env.AZURE_PUBLISHED_SAS_TOKEN!;
 
 const credential = new StorageSharedKeyCredential(STORAGE_ACCOUNT, STORAGE_KEY);
 const blobService = new BlobServiceClient(
@@ -31,92 +30,70 @@ const blobService = new BlobServiceClient(
   credential
 );
 
-// Apply security middleware to all admin routes
-router.use(botDetection); // Bot detection only for admin routes
-// Attack detection already applied globally
+/** ==== SECURITY FOR ADMIN ROUTES ==== */
+router.use(botDetection);
 
-// Admin authentication endpoint with enhanced security
-router.post('/auth', loginRateLimit, bruteForceProtection, (req, res) => {
-  const { username, password } = req.body;
-  const ip = req.ip || 'unknown';
-  
-  // Validate credentials
-  if (username === 'shar27' && password === 'Le0nard012') {
+/** ==== AUTH ==== */
+router.post("/auth", loginRateLimit, bruteForceProtection, (req, res) => {
+  const { username, password } = req.body as { username?: string; password?: string };
+  const ip = req.ip || "unknown";
+
+  if (username === "shar27" && password === "Le0nard012") {
     recordSuccessfulLogin(ip);
-    console.log(`[SECURITY] Successful admin login from IP ${ip}`);
-    res.json({ 
-      success: true, 
-      message: 'Authentication successful',
-      timestamp: new Date().toISOString()
-    });
-  } else {
-    recordFailedLogin(ip);
-    console.log(`[SECURITY] Failed admin login attempt from IP ${ip} - Username: ${username}`);
-    
-    // Always return the same error message to prevent username enumeration
-    res.status(401).json({ 
-      success: false, 
-      error: 'Invalid username or password',
-      timestamp: new Date().toISOString()
-    });
+    console.log(`[SECURITY] ✅ Admin login from ${ip}`);
+    return res.json({ success: true, message: "Authentication successful" });
   }
+
+  recordFailedLogin(ip);
+  console.log(`[SECURITY] ❌ Failed login from ${ip}`);
+  return res.status(401).json({ success: false, error: "Invalid username or password" });
 });
 
-
-
-// Get all incidents (including pending) - admin only
-router.get('/incidents/all', async (req, res) => {
+/** ==== INCIDENT FEEDS (EXISTING FLOW) ==== */
+router.get("/incidents/all", async (_req, res) => {
   try {
-    const { storage } = await import('./storage');
-    const allIncidents = await storage.getAllIncidents();
-    res.json(allIncidents);
-  } catch (error) {
-    console.error('Error fetching all incidents:', error);
-    res.status(500).json({ error: 'Failed to fetch incidents' });
+    const { storage } = await import("./storage");
+    const all = await storage.getAllIncidents();
+    res.json(all);
+  } catch (err) {
+    console.error("❌ Failed to fetch incidents:", err);
+    res.status(500).json({ error: "Failed to fetch incidents" });
   }
 });
 
-// Get pending incidents only - admin only
-router.get('/pending-incidents', async (req, res) => {
+router.get("/pending-incidents", async (_req, res) => {
   try {
-    const { storage } = await import('./storage');
-    const allIncidents = await storage.getAllIncidents();
-    const pendingIncidents = allIncidents.filter(incident => incident.isApproved === 'pending');
-    res.json(pendingIncidents);
-  } catch (error) {
-    console.error('Error fetching pending incidents:', error);
-    res.status(500).json({ error: 'Failed to fetch pending incidents' });
+    const { storage } = await import("./storage");
+    const all = await storage.getAllIncidents();
+    res.json(all.filter((i: any) => i.isApproved === "pending"));
+  } catch (err) {
+    console.error("❌ Failed to fetch pending incidents:", err);
+    res.status(500).json({ error: "Failed to fetch pending incidents" });
   }
 });
 
-
-
-
+/** ==== PENDING MEDIA (BACKED BY media_incidents) ==== */
 router.get("/media/pending", async (_req, res) => {
   try {
     const { db } = await import("./db");
     const { mediaIncidents } = await import("@shared/schema");
-    const { eq } = await import("drizzle-orm");
 
-    // ✅ Get all pending rows
+    // Get all pending rows
     const rows = await db
       .select()
       .from(mediaIncidents)
       .where(eq(mediaIncidents.status, "pending"));
 
-    const STORAGE_ACCOUNT = process.env.AZURE_STORAGE_ACCOUNT!;
-    const PENDING_CONTAINER = process.env.PENDING_CONTAINER!;
-    const SAS_TOKEN = process.env.AZURE_PENDING_SAS_TOKEN!;
-
-    const blobs = rows.flatMap((row) =>
-      (row.mediaFiles ?? []).map((fileUrlOrName) => {
-        // 🟢 If the value already contains full URL, use it directly.
-      const url = fileUrlOrName.startsWith("http")
-  ? `${fileUrlOrName}?${SAS_TOKEN}` // append token even if it's already a full URL
-  : `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PENDING_CONTAINER}/${encodeURIComponent(fileUrlOrName)}?${SAS_TOKEN}`;
+    // Map each filename -> SAS URL for the pending container
+    const blobs = rows.flatMap((row: any) =>
+      (row.mediaFiles ?? []).map((file: string) => {
+        // Always build URL from filename to avoid double-prepending & ensure SAS is present
+        const url = `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PENDING_CONTAINER}/${encodeURIComponent(
+          file
+        )}?${PENDING_SAS_TOKEN}`;
 
         return {
-          name: fileUrlOrName.split("/").pop(), // just the filename
+          name: file, // filename only
           url,
           title: row.title,
           location: row.location,
@@ -130,106 +107,183 @@ router.get("/media/pending", async (_req, res) => {
     );
 
     res.json({ blobs });
-  } catch (error) {
-    console.error("❌ Failed to fetch pending media:", error);
+  } catch (err) {
+    console.error("❌ Failed to fetch pending media:", err);
     res.status(500).json({ error: "Failed to fetch pending media files" });
   }
 });
 
-
-
-
-
-// admin-routes.ts
-
+/** ==== APPROVE (PUBLISH) MEDIA ==== */
 router.put("/media/publish", async (req, res) => {
   try {
-    const { blobName, title, location, incidentDate, incidentTime, incidentType, severity } = req.body;
-    if (!blobName || !title || !location) {
-      return res.status(400).json({ error: "Missing required fields" });
+    console.log("📥 PUBLISH REQUEST BODY:", req.body);
+    
+    const { 
+      blobName, 
+      title, 
+      location, 
+      incidentDate, 
+      incidentTime, 
+      incidentType, 
+      severity,
+      description,
+      allowContact,
+      contactEmail
+    } = req.body;
+    
+    if (!blobName) {
+      return res.status(400).json({ error: "Missing blobName" });
     }
 
-    // ✅ Step 1: Move from pending → public
-    const PUBLIC_CONTAINER = process.env.PUBLIC_CONTAINER || "public-incidents";
-    const pendingContainerClient = blobService.getContainerClient(PENDING_CONTAINER);
-    const publicContainerClient = blobService.getContainerClient(PUBLIC_CONTAINER);
-    await publicContainerClient.createIfNotExists();
+    const { db } = await import("./db");
+    const { mediaIncidents } = await import("@shared/schema");
+    const { sql, eq } = await import("drizzle-orm");
 
-    const sourceBlob = pendingContainerClient.getBlobClient(blobName);
-    const targetBlob = publicContainerClient.getBlockBlobClient(blobName);
+    // ✅ 1. Find DB row for this blob
+    const rows = await db
+      .select()
+      .from(mediaIncidents)
+      .where(sql`${mediaIncidents.mediaFiles}::text LIKE ${`%${blobName}%`}`);
 
+    if (rows.length === 0) {
+      console.error("❌ No media_incidents row found for blobName:", blobName);
+      return res.status(404).json({ error: "No matching pending incident found" });
+    }
+
+    const incidentRow = rows[0];
+    console.log("📊 Database row found:", incidentRow);
+
+    // ✅ 2. Move blob from pending → public
+    const pendingContainer = blobService.getContainerClient(PENDING_CONTAINER);
+    const publicContainer = blobService.getContainerClient(PUBLIC_CONTAINER);
+    await publicContainer.createIfNotExists();
+
+    const sourceBlob = pendingContainer.getBlobClient(blobName);
+    if (!(await sourceBlob.exists())) {
+      return res.status(404).json({ error: "Blob not found in pending container" });
+    }
+
+    const targetBlob = publicContainer.getBlockBlobClient(blobName);
     await targetBlob.beginCopyFromURL(sourceBlob.url);
     await sourceBlob.delete();
 
-    // ✅ Step 2: Build public SAS URL
-    const SAS_TOKEN = process.env.AZURE_PUBLISHED_SAS_TOKEN!;
-    const publicUrl = `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PUBLIC_CONTAINER}/${blobName}?${SAS_TOKEN}`;
+    const publicUrl = `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PUBLIC_CONTAINER}/${blobName}?${PUBLIC_SAS_TOKEN}`;
 
-    // ✅ Step 3: Geocode location using Azure Maps
-    let lat = 0;
-    let lng = 0;
-    try {
-      const geoResponse = await fetch(
-        `https://atlas.microsoft.com/search/address/json?api-version=1.0&subscription-key=${process.env.AZURE_MAPS_KEY}&query=${encodeURIComponent(location)}&limit=1`
-      );
-      if (geoResponse.ok) {
-        const geoData = await geoResponse.json();
-        const firstResult = geoData.results?.[0];
-        if (firstResult?.position) {
-          lat = firstResult.position.lat;
-          lng = firstResult.position.lon;
-        }
-      }
-    } catch (geoError) {
-      console.warn("⚠️ Geocoding failed, using fallback (0,0):", geoError);
-    }
+    // ✅ 3. USE FRONTEND DATA INSTEAD OF DATABASE DATA
+    const finalIncidentDate = incidentDate 
+      ? new Date(incidentDate) 
+      : new Date();
 
-    // ✅ Step 4: Insert into database
+    // ✅ 4. Insert into main incidents table USING FRONTEND DATA
     const { publishMediaIncidentToIncidents } = await import("./storage");
     const createdIncident = await publishMediaIncidentToIncidents(
       {
-        title,
-        location,
-        incidentDate,
-        incidentTime,
-        incidentType,
-        severity,
+        title: title || incidentRow.title,
+        location: location || incidentRow.location,
+        description: description || title || incidentRow.title,
+        incidentDate: finalIncidentDate.toISOString(),
+        incidentTime: incidentTime || incidentRow.incidentTime || "Unknown",
+        incidentType: incidentType || incidentRow.incidentType || "verbal",
+        severity: severity || incidentRow.severity || "medium",
+        allowContact: allowContact || "no",
+        contactEmail: contactEmail || "",
         mediaFiles: [publicUrl],
       } as any,
-      { latitude: lat, longitude: lng }
+      { latitude: 0, longitude: 0 }
     );
+
+    // ✅ 5. Remove from media_incidents table after publishing
+    await db.delete(mediaIncidents).where(eq(mediaIncidents.id, incidentRow.id));
 
     res.json({ success: true, createdIncident });
   } catch (error) {
     console.error("❌ Failed to publish media:", error);
-    res.status(500).json({ error: "Failed to publish media" });
+    
+    // ✅ FIX: Handle unknown error type properly
+    let errorMessage = "Failed to publish media";
+    if (error instanceof Error) {
+      errorMessage += ": " + error.message;
+    } else if (typeof error === "string") {
+      errorMessage += ": " + error;
+    } else {
+      errorMessage += ": Unknown error occurred";
+    }
+    
+    res.status(500).json({ error: errorMessage });
+  }
+});
+/** ==== REJECT (DELETE) PENDING MEDIA ==== */
+router.delete("/media/pending/:blobName", async (req, res) => {
+  try {
+    const blobName = decodeURIComponent(req.params.blobName);
+
+    // 1️⃣ Delete from Azure Pending Container
+    const pendingContainer = blobService.getContainerClient(PENDING_CONTAINER);
+    const blob = pendingContainer.getBlockBlobClient(blobName);
+    await blob.deleteIfExists();
+
+    // 2️⃣ Delete from Database
+    const { db } = await import("./db");
+    const { mediaIncidents } = await import("@shared/schema");
+    const { sql } = await import("drizzle-orm");
+
+    await db.execute(
+      sql`DELETE FROM ${mediaIncidents} WHERE media_files::text LIKE ${`%${blobName}%`}`
+    );
+
+    res.json({ success: true, message: `Pending media '${blobName}' removed.` });
+  } catch (e: any) {
+    console.error("❌ delete pending failed:", e.message || e);
+    res.status(500).json({ error: "Failed to delete pending media" });
+  }
+});
+
+/** ==== DELETE PUBLIC MEDIA (mirror of pending) ==== */
+router.delete("/media/public/:blobName", async (req, res) => {
+  try {
+    const blobName = decodeURIComponent(req.params.blobName);
+
+    // 1️⃣ Delete from Azure Public Container
+    const publicContainer = blobService.getContainerClient(PUBLIC_CONTAINER);
+    const blob = publicContainer.getBlockBlobClient(blobName);
+    const deleted = await blob.deleteIfExists();
+
+    // 2️⃣ (Optional) No DB row to remove here — the incidents row
+    //     is removed by DELETE /api/incidents/:id, which you already have.
+
+    return res.json({
+      success: true,
+      message: deleted ? `Public media '${blobName}' deleted.` : `Blob '${blobName}' not found.`,
+    });
+  } catch (e: any) {
+    console.error("❌ delete public failed:", e.message || e);
+    return res.status(500).json({ error: "Failed to delete public media" });
   }
 });
 
 
-
-// Approve/reject incident - admin only
-router.put('/incidents/:id/approval', async (req, res) => {
+/** ==== LEGACY APPROVAL (for non-media incidents) ==== */
+router.put("/incidents/:id/approval", async (req, res) => {
   try {
-    const { id } = req.params;
-    const { status } = req.body;
-    
-    if (!['approved', 'rejected', 'pending'].includes(status)) {
-      return res.status(400).json({ error: 'Invalid status' });
+    const { id } = req.params as { id: string };
+    const { status } = req.body as { status?: "approved" | "rejected" | "pending" };
+
+    if (!status || !["approved", "rejected", "pending"].includes(status)) {
+      return res.status(400).json({ error: "Invalid status" });
     }
-    
-    const { storage } = await import('./storage');
+
+    const { storage } = await import("./storage");
     await storage.updateIncidentApproval(id, status);
-    
-    res.json({ 
-      success: true, 
+
+    res.json({
+      success: true,
       message: `Incident ${status} successfully`,
       incidentId: id,
-      status: status
+      status,
     });
-  } catch (error) {
-    console.error('Error updating incident approval:', error);
-    res.status(500).json({ error: 'Failed to update incident approval' });
+  } catch (err) {
+    console.error("❌ Error updating incident approval:", err);
+    res.status(500).json({ error: "Failed to update incident approval" });
   }
 });
 

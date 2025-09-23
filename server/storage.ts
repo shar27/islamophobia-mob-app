@@ -10,6 +10,8 @@ import { db } from "./db";
 import { eq, gte, lte, and, or, ilike, desc } from "drizzle-orm";
 import crypto from "crypto";
 import { processNewIncidentApproval } from "./ai-approval";
+import { BlobServiceClient, StorageSharedKeyCredential } from "@azure/storage-blob";
+
 
 export interface IStorage {
   getIncidents(): Promise<Incident[]>;
@@ -88,6 +90,26 @@ function ensureDateString(d: Date | string): string {
   // If it is already a string, assume upstream validated with Zod; still return as is
   return d;
 }
+
+// Resolve an Azure public blob name from a mediaFiles entry.
+// Returns null when the entry isn't a public-blob URL/filename (e.g., YouTube/Twitter IDs).
+function resolvePublicBlobName(entry: string, publicContainer: string): string | null {
+  try {
+    if (entry.includes("://")) {
+      const u = new URL(entry);
+      const m = u.pathname.match(new RegExp(`/${publicContainer}/([^?]+)$`));
+      if (m && m[1]) return decodeURIComponent(m[1]);
+      return null;
+    }
+    if (/\.(webm|mp4|mov|m4v|mp3|wav|jpg|jpeg|png|gif)$/i.test(entry)) {
+      return entry.trim();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 
 export class DatabaseStorage implements IStorage {
   async getIncidents(): Promise<Incident[]> {
@@ -203,9 +225,72 @@ export class DatabaseStorage implements IStorage {
     await db.update(incidents).set({ isApproved: status }).where(eq(incidents.id, id));
   }
 
-  async deleteIncident(id: string): Promise<void> {
-    await db.delete(incidents).where(eq(incidents.id, id));
+async deleteIncident(id: string): Promise<void> {
+  // Load row first so we can see mediaFiles before the DB row is gone
+  const incident = await db.query.incidents.findFirst({
+    where: eq(incidents.id, id),
+  });
+
+  // Best-effort: delete any blobs in the PUBLIC container
+  if (incident?.mediaFiles?.length) {
+    const ACCOUNT = process.env.AZURE_STORAGE_ACCOUNT || "";
+    const KEY     = process.env.AZURE_STORAGE_KEY || "";
+    const PUBLIC  = process.env.PUBLIC_CONTAINER || "public-incidents";
+
+    if (!ACCOUNT || !KEY) {
+      console.warn("[DEL] Missing AZURE_STORAGE_ACCOUNT/KEY — skipping blob cleanup");
+    } else {
+      const credential  = new StorageSharedKeyCredential(ACCOUNT, KEY);
+      const service     = new BlobServiceClient(`https://${ACCOUNT}.blob.core.windows.net`, credential);
+      const container   = service.getContainerClient(PUBLIC);
+
+      for (const m of incident.mediaFiles) {
+        try {
+          // --- NEW: skip non-Azure entries (e.g., YouTube/Twitter IDs)
+          if (!m.includes("blob.core.windows.net") && !/\.(webm|mp4|mov|m4v|mp3|wav|jpg|jpeg|png|gif)$/i.test(m)) {
+            console.log("[DEL] skip non-Azure mediaFiles entry:", m);
+            continue;
+          }
+
+          let blobName: string | null = null;
+
+          if (m.includes("://")) {
+            // Full URL → require it to be in your PUBLIC container
+            const u = new URL(m);
+            const match = u.pathname.match(new RegExp(`^/${PUBLIC}/(.+)$`));
+            if (match && match[1]) {
+              blobName = decodeURIComponent(match[1]);
+            } else {
+              console.log("[DEL] skip URL not in public container:", u.pathname);
+              continue;
+            }
+          } else {
+            // Plain filename (from our own publish step)
+            blobName = m.trim();
+          }
+
+          if (!blobName) {
+            console.log("[DEL] skip empty blobName derived from:", m);
+            continue;
+          }
+
+          const blob = container.getBlobClient(blobName);
+          const exists = await blob.exists();
+          console.log(`[DEL] target "${PUBLIC}/${blobName}" exists?`, exists);
+
+          const result = await blob.deleteIfExists();
+          console.log(`[DEL] deleteIfExists "${PUBLIC}/${blobName}":`, result.succeeded ? "deleted" : "not-found");
+        } catch (e) {
+          console.warn("[DEL] blob cleanup error for", m, e);
+        }
+      }
+    }
   }
+
+  // Finally remove the DB row
+  await db.delete(incidents).where(eq(incidents.id, id));
+  console.log("[DEL] DB incident deleted:", id);
+}
 
   async searchIncidentsByLocation(query: string): Promise<Incident[]> {
     return await db
