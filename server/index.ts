@@ -32,19 +32,26 @@ app.use(
                 "data:",
                 "https://*.tile.openstreetmap.org",
                 "https://nominatim.openstreetmap.org",
+                "https://*.blob.core.windows.net",
               ],
               connectSrc: [
                 "'self'",
                 "https://nominatim.openstreetmap.org",
-                "https://atlas.microsoft.com", // ✅ Added Azure Maps domain
+                "https://atlas.microsoft.com",
+                 "https://*.blob.core.windows.net",
                 "ws:",
                 "wss:",
               ],
               fontSrc: ["'self'"],
               objectSrc: ["'none'"],
-              mediaSrc: ["'self'"],
+              mediaSrc: [
+                "'self'",
+                "blob:",
+                "https://*.blob.core.windows.net", // ✅ Azure videos now allowed
+              ],
               frameSrc: [
                 "'self'",
+                 "https://*.blob.core.windows.net",
                 "https://www.youtube.com",
                 "https://youtube.com",
               ],
@@ -64,11 +71,11 @@ const generalLimiter = rateLimit({
   legacyHeaders: false,
   skip: (req) => {
     // Skip rate limiting for static assets and API calls during development
-    return req.path.includes('/api/incidents') || 
-           req.path.includes('/api/social/status') ||
-           req.path.startsWith('/@') ||
-           req.path.includes('.css') ||
-           req.path.includes('.js');
+    return req.path.includes('/api/incidents') ||
+      req.path.includes('/api/social/status') ||
+      req.path.startsWith('/@') ||
+      req.path.includes('.css') ||
+      req.path.includes('.js');
   }
 });
 
@@ -120,9 +127,9 @@ app.use((req, res, next) => {
 (async () => {
   // Register admin routes with enhanced security
   app.use('/api/admin', adminRoutes);
-  
 
-  
+
+
   const server = await registerRoutes(app);
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {

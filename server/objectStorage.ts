@@ -1,332 +1,132 @@
-import { Storage, File } from "@google-cloud/storage";
-import { Response } from "express";
-import { randomUUID } from "crypto";
+import express, { Request, Response } from "express";
+import multer from "multer";
 import {
-  ObjectAclPolicy,
-  ObjectPermission,
-  canAccessObject,
-  getObjectAclPolicy,
-  setObjectAclPolicy,
-} from "./objectAcl";
+  BlobServiceClient,
+  StorageSharedKeyCredential,
+} from "@azure/storage-blob";
 
-const REPLIT_SIDECAR_ENDPOINT = "http://127.0.0.1:1106";
+const router = express.Router();
 
-// The object storage client is used to interact with the object storage service.
-export const objectStorageClient = new Storage({
-  credentials: {
-    audience: "replit",
-    subject_token_type: "access_token",
-    token_url: `${REPLIT_SIDECAR_ENDPOINT}/token`,
-    type: "external_account",
-    credential_source: {
-      url: `${REPLIT_SIDECAR_ENDPOINT}/credential`,
-      format: {
-        type: "json",
-        subject_token_field_name: "access_token",
-      },
-    },
-    universe_domain: "googleapis.com",
-  },
-  projectId: "",
+/* ------------------ ENV CONFIG ------------------ */
+const STORAGE_ACCOUNT =
+  process.env.AZURE_STORAGE_ACCOUNT || "";
+const STORAGE_KEY =
+  process.env.AZURE_STORAGE_KEY || "";
+const PENDING_CONTAINER =
+  process.env.PENDING_CONTAINER || "pending-incidents";
+const PUBLIC_CONTAINER =
+  process.env.PUBLIC_CONTAINER || "public-incidents";
+
+if (!STORAGE_ACCOUNT || !STORAGE_KEY) {
+  console.warn(
+    "⚠️ Missing Azure storage configuration. Ensure AZURE_STORAGE_ACCOUNT and AZURE_STORAGE_KEY are set."
+  );
+}
+
+const credential = new StorageSharedKeyCredential(STORAGE_ACCOUNT, STORAGE_KEY);
+const blobService = new BlobServiceClient(
+  `https://${STORAGE_ACCOUNT}.blob.core.windows.net`,
+  credential
+);
+
+/* ------------------ MULTER CONFIG ------------------ */
+const upload = multer({ storage: multer.memoryStorage() });
+
+/* ------------------ UPLOAD ROUTE ------------------ */
+/**
+ * POST /api/objects/upload
+ * Uploads a file to Azure Blob Storage -> pending-incidents container.
+ */
+router.post("/upload", upload.single("file"), async (req: Request, res: Response) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: "No file uploaded" });
+    }
+
+    const { originalname, buffer, mimetype } = req.file;
+    const containerClient = blobService.getContainerClient(PENDING_CONTAINER);
+
+    // Ensure container exists (creates only if missing)
+    await containerClient.createIfNotExists({ access: "container" });
+
+    // Use timestamp + random suffix to prevent overwrites
+    const uniqueName = `${Date.now()}-${originalname}`;
+    const blockBlobClient = containerClient.getBlockBlobClient(uniqueName);
+
+    await blockBlobClient.uploadData(buffer, {
+      blobHTTPHeaders: { blobContentType: mimetype || "application/octet-stream" },
+    });
+
+    console.log(`✅ Uploaded ${uniqueName} to ${PENDING_CONTAINER}`);
+
+    return res.json({
+      pendingUrl: blockBlobClient.url,
+      storageKey: `${PENDING_CONTAINER}/${uniqueName}`,
+    });
+  } catch (err: any) {
+    console.error("❌ Upload failed:", err.message || err);
+    return res.status(500).json({
+      error: "Failed to upload file",
+      details: err.message || "Unknown error",
+    });
+  }
 });
 
-export class ObjectNotFoundError extends Error {
-  constructor() {
-    super("Object not found");
-    this.name = "ObjectNotFoundError";
-    Object.setPrototypeOf(this, ObjectNotFoundError.prototype);
-  }
-}
-
-// The object storage service is used to interact with the object storage service.
-export class ObjectStorageService {
-  constructor() {}
-
-  // Gets the public object search paths.
-  getPublicObjectSearchPaths(): Array<string> {
-    const pathsStr = process.env.PUBLIC_OBJECT_SEARCH_PATHS || "";
-    const paths = Array.from(
-      new Set(
-        pathsStr
-          .split(",")
-          .map((path) => path.trim())
-          .filter((path) => path.length > 0)
-      )
-    );
-    if (paths.length === 0) {
-      throw new Error(
-        "PUBLIC_OBJECT_SEARCH_PATHS not set. Create a bucket in 'Object Storage' " +
-          "tool and set PUBLIC_OBJECT_SEARCH_PATHS env var (comma-separated paths)."
-      );
-    }
-    return paths;
-  }
-
-  // Gets the private object directory.
-  getPrivateObjectDir(): string {
-    const dir = process.env.PRIVATE_OBJECT_DIR || "";
-    if (!dir) {
-      throw new Error(
-        "PRIVATE_OBJECT_DIR not set. Create a bucket in 'Object Storage' " +
-          "tool and set PRIVATE_OBJECT_DIR env var."
-      );
-    }
-    return dir;
-  }
-
-  // Search for a public object from the search paths.
-  async searchPublicObject(filePath: string): Promise<File | null> {
-    for (const searchPath of this.getPublicObjectSearchPaths()) {
-      const fullPath = `${searchPath}/${filePath}`;
-
-      // Full path format: /<bucket_name>/<object_name>
-      const { bucketName, objectName } = parseObjectPath(fullPath);
-      const bucket = objectStorageClient.bucket(bucketName);
-      const file = bucket.file(objectName);
-
-      // Check if file exists
-      const [exists] = await file.exists();
-      if (exists) {
-        return file;
-      }
+/* ------------------ PUBLISH ROUTE ------------------ */
+/**
+ * PUT /api/objects/set-policy
+ * Moves blob from pending -> public container and deletes source.
+ */
+router.put("/set-policy", async (req: Request, res: Response) => {
+  try {
+    const { mediaUrl } = req.body;
+    if (!mediaUrl) {
+      return res.status(400).json({ error: "mediaUrl is required to apply policy" });
     }
 
-    return null;
-  }
+    // Parse container + blob name from full URL
+    const url = new URL(mediaUrl);
+    const [, containerName, ...blobParts] = url.pathname.split("/");
+    const blobName = blobParts.join("/");
 
-  // Downloads an object to the response.
-  async downloadObject(file: File, res: Response, cacheTtlSec: number = 3600) {
-    try {
-      // Get file metadata
-      const [metadata] = await file.getMetadata();
-      // Get the ACL policy for the object.
-      const aclPolicy = await getObjectAclPolicy(file);
-      const isPublic = aclPolicy?.visibility === "public";
-      
-      // Set appropriate headers for video/image content
-      const contentType = metadata.contentType || this.getContentType(file.name);
-      
-      res.set({
-        "Content-Type": contentType,
-        "Content-Length": metadata.size,
-        "Cache-Control": `${isPublic ? "public" : "private"}, max-age=${cacheTtlSec}`,
-        "Accept-Ranges": "bytes", // Important for video streaming
-      });
-
-      // Handle range requests for video streaming
-      if (contentType.startsWith('video/') && res.req.headers.range) {
-        const range = res.req.headers.range;
-        const parts = range.replace(/bytes=/, "").split("-");
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? parseInt(parts[1], 10) : parseInt(metadata.size) - 1;
-        const chunksize = (end - start) + 1;
-        
-        res.status(206);
-        res.set({
-          "Content-Range": `bytes ${start}-${end}/${metadata.size}`,
-          "Content-Length": chunksize.toString(),
-        });
-        
-        const stream = file.createReadStream({ start, end });
-        stream.pipe(res);
-      } else {
-        // Stream the entire file
-        const stream = file.createReadStream();
-        stream.on("error", (err) => {
-          console.error("Stream error:", err);
-          if (!res.headersSent) {
-            res.status(500).json({ error: "Error streaming file" });
-          }
-        });
-        stream.pipe(res);
-      }
-    } catch (error) {
-      console.error("Error downloading file:", error);
-      if (!res.headersSent) {
-        res.status(500).json({ error: "Error downloading file" });
-      }
-    }
-  }
-
-  // Gets the upload URL for an object entity.
-  async getObjectEntityUploadURL(): Promise<string> {
-    const privateObjectDir = this.getPrivateObjectDir();
-    if (!privateObjectDir) {
-      throw new Error(
-        "PRIVATE_OBJECT_DIR not set. Create a bucket in 'Object Storage' " +
-          "tool and set PRIVATE_OBJECT_DIR env var."
-      );
+    if (!containerName || !blobName) {
+      return res.status(400).json({ error: "Invalid mediaUrl format" });
     }
 
-    const objectId = randomUUID();
-    const fullPath = `${privateObjectDir}/uploads/${objectId}`;
+    // Source blob reference
+    const sourceContainer = blobService.getContainerClient(containerName);
+    const sourceBlob = sourceContainer.getBlobClient(blobName);
 
-    const { bucketName, objectName } = parseObjectPath(fullPath);
-
-    // Sign URL for PUT method with TTL
-    return signObjectURL({
-      bucketName,
-      objectName,
-      method: "PUT",
-      ttlSec: 900, // 15 minutes for large video uploads
-    });
-  }
-
-  // Gets the object entity file from the object path.
-  async getObjectEntityFile(objectPath: string): Promise<File> {
-    if (!objectPath.startsWith("/objects/")) {
-      throw new ObjectNotFoundError();
-    }
-
-    const parts = objectPath.slice(1).split("/");
-    if (parts.length < 2) {
-      throw new ObjectNotFoundError();
-    }
-
-    const entityId = parts.slice(1).join("/");
-    let entityDir = this.getPrivateObjectDir();
-    if (!entityDir.endsWith("/")) {
-      entityDir = `${entityDir}/`;
-    }
-    const objectEntityPath = `${entityDir}${entityId}`;
-    const { bucketName, objectName } = parseObjectPath(objectEntityPath);
-    const bucket = objectStorageClient.bucket(bucketName);
-    const objectFile = bucket.file(objectName);
-    const [exists] = await objectFile.exists();
+    const exists = await sourceBlob.exists();
     if (!exists) {
-      throw new ObjectNotFoundError();
-    }
-    return objectFile;
-  }
-
-  normalizeObjectEntityPath(rawPath: string): string {
-    if (!rawPath.startsWith("https://storage.googleapis.com/")) {
-      return rawPath;
-    }
-  
-    // Extract the path from the URL by removing query parameters and domain
-    const url = new URL(rawPath);
-    const rawObjectPath = url.pathname;
-  
-    let objectEntityDir = this.getPrivateObjectDir();
-    if (!objectEntityDir.endsWith("/")) {
-      objectEntityDir = `${objectEntityDir}/`;
-    }
-  
-    if (!rawObjectPath.startsWith(objectEntityDir)) {
-      return rawObjectPath;
-    }
-  
-    // Extract the entity ID from the path
-    const entityId = rawObjectPath.slice(objectEntityDir.length);
-    return `/objects/${entityId}`;
-  }
-
-  // Tries to set the ACL policy for the object entity and return the normalized path.
-  async trySetObjectEntityAclPolicy(
-    rawPath: string,
-    aclPolicy: ObjectAclPolicy
-  ): Promise<string> {
-    const normalizedPath = this.normalizeObjectEntityPath(rawPath);
-    if (!normalizedPath.startsWith("/")) {
-      return normalizedPath;
+      return res.status(404).json({ error: "Blob not found in storage" });
     }
 
-    const objectFile = await this.getObjectEntityFile(normalizedPath);
-    await setObjectAclPolicy(objectFile, aclPolicy);
-    return normalizedPath;
-  }
+    // Copy to public container
+    const destContainer = blobService.getContainerClient(PUBLIC_CONTAINER);
+    await destContainer.createIfNotExists({ access: "container" });
 
-  // Checks if the user can access the object entity.
-  async canAccessObjectEntity({
-    userId,
-    objectFile,
-    requestedPermission,
-  }: {
-    userId?: string;
-    objectFile: File;
-    requestedPermission?: ObjectPermission;
-  }): Promise<boolean> {
-    return canAccessObject({
-      userId,
-      objectFile,
-      requestedPermission: requestedPermission ?? ObjectPermission.READ,
+    const destBlob = destContainer.getBlockBlobClient(blobName);
+    console.log(`🚀 Copying from ${sourceBlob.url} → ${destBlob.url}`);
+    const copyPoller = await destBlob.beginCopyFromURL(sourceBlob.url);
+    await copyPoller.pollUntilDone();
+
+    // Delete source blob after successful copy
+    await sourceBlob.delete();
+
+    return res.json({
+      success: true,
+      message: "✅ Media published to public container",
+      publicUrl: destBlob.url,
+      storageKey: `${PUBLIC_CONTAINER}/${blobName}`,
+    });
+  } catch (error: any) {
+    console.error("❌ Azure set-policy error:", error.message || error);
+    return res.status(500).json({
+      error: "Failed to apply policy",
+      details: error.message || "Unknown error",
     });
   }
+});
 
-  private getContentType(filename: string): string {
-    const ext = filename.toLowerCase().split('.').pop();
-    switch (ext) {
-      case 'mp4': return 'video/mp4';
-      case 'webm': return 'video/webm';
-      case 'ogv': return 'video/ogg';
-      case 'avi': return 'video/x-msvideo';
-      case 'mov': return 'video/quicktime';
-      case 'jpg':
-      case 'jpeg': return 'image/jpeg';
-      case 'png': return 'image/png';
-      case 'gif': return 'image/gif';
-      case 'webp': return 'image/webp';
-      default: return 'application/octet-stream';
-    }
-  }
-}
-
-function parseObjectPath(path: string): {
-  bucketName: string;
-  objectName: string;
-} {
-  if (!path.startsWith("/")) {
-    path = `/${path}`;
-  }
-  const pathParts = path.split("/");
-  if (pathParts.length < 3) {
-    throw new Error("Invalid path: must contain at least a bucket name");
-  }
-
-  const bucketName = pathParts[1];
-  const objectName = pathParts.slice(2).join("/");
-
-  return {
-    bucketName,
-    objectName,
-  };
-}
-
-async function signObjectURL({
-  bucketName,
-  objectName,
-  method,
-  ttlSec,
-}: {
-  bucketName: string;
-  objectName: string;
-  method: "GET" | "PUT" | "DELETE" | "HEAD";
-  ttlSec: number;
-}): Promise<string> {
-  const request = {
-    bucket_name: bucketName,
-    object_name: objectName,
-    method,
-    expires_at: new Date(Date.now() + ttlSec * 1000).toISOString(),
-  };
-  const response = await fetch(
-    `${REPLIT_SIDECAR_ENDPOINT}/object-storage/signed-object-url`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
-    }
-  );
-  if (!response.ok) {
-    throw new Error(
-      `Failed to sign object URL, errorcode: ${response.status}, ` +
-        `make sure you're running on Replit`
-    );
-  }
-
-  const { signed_url: signedURL } = await response.json();
-  return signedURL;
-}
+export default router;

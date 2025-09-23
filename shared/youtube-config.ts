@@ -1,11 +1,21 @@
-// Detect environment
-const isBrowser = typeof window !== "undefined";
-const isVite = typeof import.meta !== "undefined" && Boolean(import.meta.env?.VITE_YOUTUBE_API_KEY);
+/// <reference types="vite/client" />
 
-// Get API key based on environment
+// Detect environment (only needed if you truly support Node + browser)
+const isBrowser = typeof window !== "undefined";
+const isVite =
+  typeof import.meta !== "undefined" &&
+  Boolean(import.meta.env?.VITE_YOUTUBE_API_KEY);
+
+// ✅ SAFER: Only use import.meta.env on the client side
+// This avoids "process is not defined" in browser builds.
 const API_KEY = isVite
-  ? import.meta.env.VITE_YOUTUBE_API_KEY // ✅ Works in Vite dev/build
-  : process.env.YOUTUBE_API_KEY || "";  // ✅ Works in Node/Express production
+  ? import.meta.env.VITE_YOUTUBE_API_KEY
+  : (typeof process !== "undefined" && process.env?.YOUTUBE_API_KEY) || "";
+
+// Optional warning so you catch missing key early
+if (!API_KEY) {
+  console.warn("⚠️ YouTube API key is missing. Requests may fail.");
+}
 
 // YouTube API Configuration
 export const YOUTUBE_CONFIG = {
@@ -27,11 +37,20 @@ export const YOUTUBE_CONFIG = {
 };
 
 // Helper function to build YouTube API URLs
-export function buildYouTubeUrl(endpoint: string, params: Record<string, string | number> = {}) {
+export function buildYouTubeUrl(
+  endpoint: string,
+  params: Record<string, string | number> = {}
+) {
+  if (!YOUTUBE_CONFIG.API_KEY) {
+    throw new Error(
+      "YouTube API key is missing – cannot build request URL."
+    );
+  }
+
   const url = new URL(`${YOUTUBE_CONFIG.BASE_URL}${endpoint}`);
 
   // Add API key
-  url.searchParams.set("key", YOUTUBE_CONFIG.API_KEY ?? "");
+  url.searchParams.set("key", YOUTUBE_CONFIG.API_KEY);
 
   // Add additional parameters
   Object.entries(params).forEach(([key, value]) => {

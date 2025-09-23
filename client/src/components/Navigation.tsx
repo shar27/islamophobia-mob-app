@@ -5,6 +5,7 @@ import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { 
   Home, 
   Camera, 
+  Film,
   TrendingUp, 
   Shield, 
   Mail, 
@@ -16,7 +17,7 @@ import {
 
 const navigationItems = [
   { href: '/', label: 'Home', icon: Home },
-  { href: '/upload', label: 'Upload Video', icon: Camera },
+  { href: '/upload', label: 'Upload Youtube/Tiktok', icon: Film },
   { href: '/gallery', label: 'Media Gallery', icon: Images },
   { href: '/admin', label: 'Admin Panel', icon: Shield },
 ];

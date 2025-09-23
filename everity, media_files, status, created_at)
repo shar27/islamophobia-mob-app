@@ -1,0 +1,20 @@
+ id | blob_name | title | location | incident_date | incident_time | incident_type | created_at | severity 
+----+-----------+-------+----------+---------------+---------------+---------------+------------+----------
+(0 rows)
+
+                             Table "public.media_incidents"
+    Column     |            Type             | Collation | Nullable |      Default      
+---------------+-----------------------------+-----------+----------+-------------------
+ id            | uuid                        |           | not null | gen_random_uuid()
+ title         | text                        |           | not null | 
+ location      | text                        |           | not null | 
+ incident_date | date                        |           | not null | 
+ incident_time | text                        |           | not null | 
+ incident_type | text                        |           | not null | 
+ created_at    | timestamp without time zone |           |          | now()
+ severity      | text                        |           |          | 'medium'::text
+ media_files   | jsonb                       |           |          | 
+ status        | text                        |           |          | 'pending'::text
+Indexes:
+    "media_incidents_pkey" PRIMARY KEY, btree (id)
+

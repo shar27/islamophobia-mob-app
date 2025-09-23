@@ -97,6 +97,59 @@ export const insertIncidentSchema = createInsertSchema(incidents)
 export type InsertIncident = z.infer<typeof insertIncidentSchema>;
 export type Incident = typeof incidents.$inferSelect;
 
+
+/* ----------------------- MEDIA INCIDENTS ----------------------- */
+
+
+export const mediaIncidents = pgTable("media_incidents", {
+  id: text("id").primaryKey(),
+
+  // Basic user-provided info
+  title: text("title").notNull(),
+  location: text("location").notNull(),
+
+  // Optional metadata (we'll fill more later)
+  incidentDate: timestamp("incident_date").notNull(),
+  incidentTime: text("incident_time").default("Unknown"),
+  incidentType: text("incident_type").default("verbal"),
+  severity: text("severity").default("medium"),
+
+  // Uploaded media URLs (pending container)
+  mediaFiles: jsonb("media_files").$type<string[] | null>(),
+
+  // Status: pending by default, admin moves to published/rejected
+  status: text("status").default("pending").notNull(),
+
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
+});
+
+export const insertMediaIncidentSchema = createInsertSchema(mediaIncidents)
+  .omit({ id: true, createdAt: true, status: true })
+  .extend({
+    title: z.string().min(5).max(200),
+    location: z.string().min(2).max(200),
+    incidentDate: z.string().min(1),
+    incidentTime: z.enum(["Morning", "Afternoon", "Evening", "Unknown"]).default("Unknown"),
+    incidentType: z.enum([
+      "verbal",
+      "physical",
+      "online",
+      "workplace",
+      "education",
+      "public",
+      "property",
+      "other",
+    ]).default("verbal"),
+    severity: z.enum(["low", "medium", "high"]).default("medium"),
+mediaFiles: z.array(z.string()).nonempty(),
+  });
+
+export type InsertMediaIncident = z.infer<typeof insertMediaIncidentSchema>;
+export type MediaIncident = typeof mediaIncidents.$inferSelect;
+
+
+
+
 /* ------------------- SENTIMENT POSTS --------------------- */
 export const sentimentPosts = pgTable("sentiment_posts", {
   // scheduler uses string ids like "sentiment_..."; make it text PK
