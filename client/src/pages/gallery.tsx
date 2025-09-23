@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -26,10 +26,33 @@ export default function Gallery() {
   const [mediaFilter, setMediaFilter] = useState<'all' | 'images' | 'videos' | 'youtube'>('all');
   const [severityFilter, setSeverityFilter] = useState<string>('all');
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
+  const params = new URLSearchParams(window.location.search);
 
   const { data: incidents = [], isLoading } = useQuery<Incident[]>({
     queryKey: ['/api/incidents'],
   });
+
+  const shareUrl = selectedMedia ? `${window.location.origin}/v/${selectedMedia.id}` : "";
+
+  useEffect(() => {
+    const path = window.location.pathname;
+    if (path.startsWith("/v/") && incidents.length > 0) {
+      const id = path.replace("/v/", "");
+      const match = incidents.find((i) => i.id === id);
+      if (match) {
+        setSelectedMedia({
+          id: match.id,
+          type: "video", // good enough, we know it's a video
+          url: match.mediaFiles?.[0] ?? "",
+          title: match.title,
+          location: match.location,
+          date: String(match.incidentDate), // don't format, just show as string
+          severity: match.severity,
+          incidentId: match.id,
+        });
+      }
+    }
+  }, [incidents]);
 
 
 
@@ -53,12 +76,12 @@ export default function Gallery() {
         return `https://www.youtube.com/embed/${shortsMatch[1]}`;
       }
     }
-    
+
     // Handle regular YouTube URLs
     const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
     const match = url.match(regExp);
-    return match && match[2].length === 11 
-      ? `https://www.youtube.com/embed/${match[2]}` 
+    return match && match[2].length === 11
+      ? `https://www.youtube.com/embed/${match[2]}`
       : url;
   };
 
@@ -70,11 +93,11 @@ export default function Gallery() {
         return `https://img.youtube.com/vi/${shortsMatch[1]}/maxresdefault.jpg`;
       }
     }
-    
+
     // Handle regular YouTube URLs
     const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
     const match = url.match(regExp);
-    return match && match[2].length === 11 
+    return match && match[2].length === 11
       ? `https://img.youtube.com/vi/${match[2]}/maxresdefault.jpg`
       : '';
   };
@@ -82,7 +105,7 @@ export default function Gallery() {
   // Extract all media items from incidents
   const allMediaItems: MediaItem[] = incidents.flatMap(incident => {
     if (!incident.mediaFiles || incident.mediaFiles.length === 0) return [];
-    
+
     return incident.mediaFiles.map((media, index) => ({
       id: `${incident.id}-${index}`,
       type: isYouTubeUrl(media) ? 'youtube' : isVideoFile(media) ? 'video' : 'image',
@@ -90,10 +113,10 @@ export default function Gallery() {
       thumbnail: isYouTubeUrl(media) ? getYouTubeThumbnail(media) : undefined,
       title: incident.title,
       location: incident.location,
-      date: new Date(incident.incidentDate).toLocaleDateString('en-UK', { 
-        day: 'numeric', 
-        month: 'short', 
-        year: 'numeric' 
+      date: new Date(incident.incidentDate).toLocaleDateString('en-UK', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric'
       }),
       severity: incident.severity,
       incidentId: incident.id
@@ -103,13 +126,13 @@ export default function Gallery() {
   // Filter media items
   const filteredMedia = allMediaItems.filter(item => {
     const matchesSearch = item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         item.location.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesMediaType = mediaFilter === 'all' || 
-                           (mediaFilter === 'images' && item.type === 'image') ||
-                           (mediaFilter === 'videos' && item.type === 'video') ||
-                           (mediaFilter === 'youtube' && item.type === 'youtube');
+      item.location.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesMediaType = mediaFilter === 'all' ||
+      (mediaFilter === 'images' && item.type === 'image') ||
+      (mediaFilter === 'videos' && item.type === 'video') ||
+      (mediaFilter === 'youtube' && item.type === 'youtube');
     const matchesSeverity = severityFilter === 'all' || item.severity === severityFilter;
-    
+
     return matchesSearch && matchesMediaType && matchesSeverity;
   });
 
@@ -159,7 +182,7 @@ export default function Gallery() {
                   data-testid="input-gallery-search"
                 />
               </div>
-              
+
               <Select value={mediaFilter} onValueChange={(value: any) => setMediaFilter(value)}>
                 <SelectTrigger data-testid="select-media-filter">
                   <SelectValue placeholder="Media Type" />
@@ -197,7 +220,7 @@ export default function Gallery() {
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
           {filteredMedia.map((item) => (
             <Card key={item.id} className="group hover:shadow-lg transition-shadow cursor-pointer">
-              <div 
+              <div
                 className="aspect-square bg-gray-100 relative overflow-hidden rounded-t-lg"
                 onClick={() => setSelectedMedia(item)}
                 data-testid={`media-thumbnail-${item.id}`}
@@ -253,7 +276,7 @@ export default function Gallery() {
                   </div>
                 )}
               </div>
-              
+
               <CardContent className="p-3">
                 <h3 className="font-medium text-sm text-gray-900 mb-1 line-clamp-2">
                   {item.title}
@@ -293,29 +316,47 @@ export default function Gallery() {
               <>
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2">
-                    <AlertTriangle className={`w-5 h-5 ${
-                      selectedMedia.severity === 'critical' ? 'text-red-800' :
+                    <AlertTriangle className={`w-5 h-5 ${selectedMedia.severity === 'critical' ? 'text-red-800' :
                       selectedMedia.severity === 'high' ? 'text-red-600' :
-                      selectedMedia.severity === 'medium' ? 'text-orange-600' :
-                      'text-green-600'
-                    }`} />
+                        selectedMedia.severity === 'medium' ? 'text-orange-600' :
+                          'text-green-600'
+                      }`} />
                     {selectedMedia.title}
                   </DialogTitle>
-                  <div className="flex items-center gap-4 text-sm text-gray-600">
-                    <div className="flex items-center gap-1">
-                      <MapPin className="w-4 h-4" />
-                      {selectedMedia.location}
+                  <div className="flex items-center gap-4 text-sm text-gray-600 justify-between">
+                    <div className="flex gap-4">
+                      <div className="flex items-center gap-1">
+                        <MapPin className="w-4 h-4" />
+                        {selectedMedia.location}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Calendar className="w-4 h-4" />
+                        {selectedMedia.date}
+                      </div>
+                      <span className={`px-2 py-1 rounded text-xs font-medium ${getSeverityColor(selectedMedia.severity)}`}>
+                        {selectedMedia.severity}
+                      </span>
                     </div>
-                    <div className="flex items-center gap-1">
-                      <Calendar className="w-4 h-4" />
-                      {selectedMedia.date}
-                    </div>
-                    <span className={`px-2 py-1 rounded text-xs font-medium ${getSeverityColor(selectedMedia.severity)}`}>
-                      {selectedMedia.severity}
-                    </span>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        navigator.clipboard.writeText(`${window.location.origin}/v/${selectedMedia?.incidentId ?? ""}`);
+                        alert("✅ Shareable link copied!");
+                      }}
+                    >
+                      Share Link
+                    </Button>
+
+
+
+
+
                   </div>
                 </DialogHeader>
-                
+
+
                 <div className="aspect-video bg-black rounded-lg overflow-hidden">
                   {selectedMedia.type === 'youtube' ? (
                     <iframe

@@ -173,24 +173,9 @@ export function MediaUpload() {
     <div className="space-y-4">
       {!uploadedBlobName && (
         <>
-          <Button onClick={startRecording} variant="outline" size="sm">
-            <Video className="h-4 w-4 mr-2" /> Record Video
+          <Button onClick={startRecording} variant="outline" size="sm" className="bg-red-500 text-white ">
+            <Video className="h-4 w-4 mr-2 " /> Record Video
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            Upload from Device
-          </Button>
-          <input
-            type="file"
-            accept="image/*,video/*"
-            ref={fileInputRef}
-            className="hidden"
-            onChange={handleLocalFileSelect}
-          />
         </>
       )}
 

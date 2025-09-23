@@ -20,6 +20,7 @@ function Router() {
           <Route path="/" component={Home} />
           <Route path="/upload" component={Upload} />
           <Route path="/gallery" component={Gallery} />
+           <Route path="/v/:id" component={Gallery} />
           <Route path="/admin" component={Admin} />
           <Route path="/privacy" component={PrivacyPage} />
           <Route component={NotFound} />

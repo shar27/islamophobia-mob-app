@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,10 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [publishing, setPublishing] = useState(false);
 
+  // --- Check Azure blob on component mount
+
+
+
   // --- Simple admin login
   const handleAuth = async () => {
     try {
@@ -48,6 +52,7 @@ export default function AdminPage() {
       setError("Authentication failed. Please try again.");
     }
   };
+
 
   // --- Incidents (all) for the admin tabs
   const { data: allIncidents = [], isLoading } = useQuery({
@@ -71,6 +76,22 @@ export default function AdminPage() {
     },
     enabled: isAuthenticated,
   });
+
+  // --- Public media blobs (Azure "public" container)
+  const {
+    data: publicMedia = [],
+    refetch: refetchPublicMedia,
+  } = useQuery({
+    queryKey: ["/api/admin/media/public"],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/media/public");
+      if (!res.ok) throw new Error("Failed to fetch public media");
+      const data = await res.json();
+      return data.blobs || [];
+    },
+    enabled: isAuthenticated,
+  });
+
 
   // -------------- Unified Approve Flow --------------
 
@@ -202,27 +223,75 @@ export default function AdminPage() {
     if (res.ok) refetchPendingMedia();
   };
 
+
+
+  
+
   // --- Delete (approved) incident
   async function deleteIncidentById(id: string) {
-  // Grab the incident from the admin cache to get its mediaFiles
-  const all = (queryClient.getQueryData<any[]>(["/api/admin/incidents/all"]) ?? []);
-  const incident = all.find(i => i.id === id);
+    try {
+      console.log("🗑️ Starting delete flow for incident:", id);
 
-  // Best-effort: remove public blobs
-  if (incident?.mediaFiles) {
-    for (const url of incident.mediaFiles) {
-      const m = url.match(/\/public-incidents\/([^?]+)/);
-      if (m) {
-        await fetch(`/api/admin/media/public/${encodeURIComponent(m[1])}`, { method: "DELETE" });
+      // 1️⃣ Get incident & its mediaFiles from cache
+      const all = (queryClient.getQueryData<any[]>(["/api/admin/incidents/all"]) ?? []);
+      const incident = all.find((i) => i.id === id);
+      if (!incident) throw new Error(`Incident with id ${id} not found`);
+
+      // 2️⃣ Delete blobs first (if any)
+      if (incident?.mediaFiles?.length) {
+        for (const original of incident.mediaFiles) {
+          console.log("🖼️ Found mediaFile:", original);
+
+          let blobName: string | null = null;
+          const match = original.match(/\/public-incidents\/([^?]+)/);
+          if (match) {
+            blobName = match[1];
+            console.log("📂 Extracted from URL:", blobName);
+          } else if (!original.includes("/")) {
+            blobName = original.trim();
+            console.log("📂 Using plain filename:", blobName);
+          } else {
+            console.warn("⚠️ Could not extract blob name from:", original);
+          }
+
+          if (blobName) {
+            const resp = await fetch(`/api/admin/media/public/${encodeURIComponent(blobName)}`, {
+              method: "DELETE",
+            });
+
+            const json = await resp.json().catch(() => ({}));
+            console.log(`🗑️ Delete request for ${blobName} →`, resp.status, json);
+
+            if (!json.deleted) {
+              console.warn(`⚠️ Blob '${blobName}' was not deleted (maybe already gone)`);
+            }
+          }
+        }
+      } else {
+        console.log("ℹ️ No media files attached, skipping blob delete step.");
       }
+
+      // 3️⃣ Delete DB row AFTER blobs
+      console.log("🔥 Deleting incident from DB...");
+      await apiRequest("DELETE", `/api/incidents/${id}`);
+
+      // 4️⃣ Refresh queries
+      queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/incidents/all"] });
+      refetchPublicMedia?.();
+
+      console.log("✅ Delete completed. Reloading page in 5s...");
+      setTimeout(() => {
+        window.location.reload();
+      }, 5000);
+    } catch (error: any) {
+      console.error("❌ Delete failed:", error);
+      alert(`Failed to delete incident: ${error.message}`);
     }
   }
 
-  // Now remove the DB row
-  await apiRequest("DELETE", `/api/incidents/${id}`);
-  queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
-  queryClient.invalidateQueries({ queryKey: ["/api/incidents/all"] });
-}
+
+
 
   if (!isAuthenticated) {
     return (
@@ -389,10 +458,12 @@ export default function AdminPage() {
                   variant="outline"
                   className="border-red-600 text-red-600 hover:bg-red-600 hover:text-white"
                   onClick={async () => {
+                    if (!confirm("⚠️ This will delete from Azure and remove the incident from the database. Are you sure?")) {
+                      return;
+                    }
                     try {
                       setPublishing(true);
                       await deleteIncidentById(incident.id);
-                      queryClient.invalidateQueries({ queryKey: ["/api/admin/incidents/all"] });
                     } catch (e: any) {
                       alert(`Delete failed: ${e.message}`);
                     } finally {
@@ -401,8 +472,18 @@ export default function AdminPage() {
                   }}
                   disabled={publishing}
                 >
-                  <Trash2 className="h-4 w-4 mr-1" /> Delete
+                  {publishing ? (
+                    <>
+                      <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-red-600 mr-2"></div>
+                      Deleting...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="h-4 w-4 mr-1" /> Delete
+                    </>
+                  )}
                 </Button>
+
               </div>
             )}
         </div>
@@ -425,15 +506,21 @@ export default function AdminPage() {
         {incident.mediaFiles && incident.mediaFiles.length > 0 && (
           <div className="border-t pt-3">
             <p className="text-sm font-medium text-gray-700 mb-2">Media Files:</p>
-            <div className="flex flex-wrap gap-2">
-              {incident.mediaFiles.map((file: string, index: number) => (
-                <Badge key={index} variant="outline" className="text-xs">
-                  {file.split("/").pop()}
-                </Badge>
-              ))}
+            <div className="flex flex-col gap-2">
+              {incident.mediaFiles.map((file: string, index: number) => {
+                const blobName = file.split("/").pop() || "";
+                return (
+                  <div key={index} className="flex items-center justify-between bg-gray-50 rounded px-2 py-1">
+                    <Badge variant="outline" className="text-xs">
+                      {blobName}
+                    </Badge>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
+
       </CardContent>
     </Card>
   );

@@ -113,6 +113,36 @@ router.get("/media/pending", async (_req, res) => {
   }
 });
 
+/** ==== LIST PUBLIC MEDIA (for verification/UI) ==== */
+router.get("/media/public", async (_req, res) => {
+  try {
+    const container = blobService.getContainerClient(PUBLIC_CONTAINER);
+    const blobs: Array<{
+      name: string;
+      url: string;
+      contentType: string | null;
+      contentLength: number | null;
+      lastModified: Date | null;
+    }> = [];
+
+    for await (const b of container.listBlobsFlat()) {
+      blobs.push({
+        name: b.name,
+        url: `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PUBLIC_CONTAINER}/${encodeURIComponent(b.name)}${PUBLIC_SAS_TOKEN ? `?${PUBLIC_SAS_TOKEN}` : ""}`,
+        contentType: b.properties.contentType ?? null,
+        contentLength: b.properties.contentLength ?? null,
+        lastModified: b.properties.lastModified ?? null,
+      });
+    }
+
+    res.json({ blobs });
+  } catch (e: any) {
+    console.error("❌ Failed to fetch public media:", e.message || e);
+    res.status(500).json({ error: "Failed to fetch public media files" });
+  }
+});
+
+
 /** ==== APPROVE (PUBLISH) MEDIA ==== */
 router.put("/media/publish", async (req, res) => {
   try {
@@ -239,25 +269,59 @@ router.delete("/media/pending/:blobName", async (req, res) => {
 });
 
 /** ==== DELETE PUBLIC MEDIA (mirror of pending) ==== */
+/** ==== DELETE PUBLIC MEDIA (with diagnostics) ==== */
 router.delete("/media/public/:blobName", async (req, res) => {
   try {
     const blobName = decodeURIComponent(req.params.blobName);
+    const container = blobService.getContainerClient(PUBLIC_CONTAINER);
+    const blob = container.getBlockBlobClient(blobName);
 
-    // 1️⃣ Delete from Azure Public Container
-    const publicContainer = blobService.getContainerClient(PUBLIC_CONTAINER);
-    const blob = publicContainer.getBlockBlobClient(blobName);
-    const deleted = await blob.deleteIfExists();
+    const exists = await blob.exists();
+    console.log(`🔎 Public delete check → account=${STORAGE_ACCOUNT}, container=${PUBLIC_CONTAINER}, blob=${blobName}, exists=${exists}`);
 
-    // 2️⃣ (Optional) No DB row to remove here — the incidents row
-    //     is removed by DELETE /api/incidents/:id, which you already have.
+    const result = await blob.deleteIfExists();
+    console.log(`🗑️ Public delete result → ${PUBLIC_CONTAINER}/${blobName} :: ${result.succeeded ? "deleted" : "not-found"}`);
 
     return res.json({
       success: true,
-      message: deleted ? `Public media '${blobName}' deleted.` : `Blob '${blobName}' not found.`,
+      deleted: result.succeeded,
+      existsBefore: exists,
+      account: STORAGE_ACCOUNT,
+      container: PUBLIC_CONTAINER,
+      blobName,
     });
   } catch (e: any) {
     console.error("❌ delete public failed:", e.message || e);
     return res.status(500).json({ error: "Failed to delete public media" });
+  }
+});
+
+
+// Simple debug endpoint to just check if blob exists
+// Debug route: check if a specific blob exists in PUBLIC_CONTAINER
+router.get("/media/public/:blobName/check", async (req, res) => {
+  try {
+    const blobName = decodeURIComponent(req.params.blobName);
+    const container = blobService.getContainerClient(PUBLIC_CONTAINER);
+    const blob = container.getBlockBlobClient(blobName);
+
+    const exists = await blob.exists();
+
+    console.log(`🔎 Server check:
+      Account: ${STORAGE_ACCOUNT}
+      Container: ${PUBLIC_CONTAINER}
+      Blob: ${blobName}
+      Exists: ${exists}`);
+
+    res.json({
+      account: STORAGE_ACCOUNT,
+      container: PUBLIC_CONTAINER,
+      blobName,
+      exists,
+    });
+  } catch (e: any) {
+    console.error("❌ Failed to check blob:", e.message || e);
+    res.status(500).json({ error: "Failed to check blob", details: e.message });
   }
 });
 

@@ -245,6 +245,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Short share link -> redirect to the incident's primary media file (SAS URL)
+
+app.get("/v/:id", (req, res) => {
+  // We don't even need to look up the incident here
+  // Just serve React SPA, let client handle modal opening
+  res.sendFile(path.join(__dirname, "../public/index.html"));
+});
+
   // Date range
   app.get("/api/incidents/date-range", async (req: Request, res: Response) => {
     try {
