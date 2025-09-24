@@ -208,16 +208,18 @@ export const securityHeaders = (req: Request, res: Response, next: NextFunction)
   res.setHeader("X-XSS-Protection", "1; mode=block");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
 
-  const csp = [
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https:",                               // ok
-    "media-src 'self' blob: https://*.blob.core.windows.net",          // ✅ add Azure Blob
-    "connect-src 'self' https: ws:",
-    "font-src 'self' data:",
-    "frame-ancestors 'none'"
-  ].join("; ");
+ const csp = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: https://*.blob.core.windows.net",
+  "connect-src 'self' https: ws:",
+  "font-src 'self' data:",
+  "frame-src 'self' https://www.youtube.com https://youtube.com https://*.blob.core.windows.net",
+  "frame-ancestors 'none'"
+].join("; ");
+
 
   res.setHeader("Content-Security-Policy", csp);
   next();
