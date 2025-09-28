@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { VideoPlayer } from '@/components/VideoPlayer';
 import { Search, Play, Image as ImageIcon, Youtube, Calendar, MapPin, AlertTriangle } from 'lucide-react';
+import { useParams } from "wouter"; // ✅ NEW - useParams to get :id from URL
 import type { Incident } from '@shared/schema';
 
 interface MediaItem {
@@ -26,7 +27,8 @@ export default function Gallery() {
   const [mediaFilter, setMediaFilter] = useState<'all' | 'images' | 'videos' | 'youtube'>('all');
   const [severityFilter, setSeverityFilter] = useState<string>('all');
   const [selectedMedia, setSelectedMedia] = useState<MediaItem | null>(null);
-  const params = new URLSearchParams(window.location.search);
+
+  const params = useParams<{ id?: string }>(); // ✅ NEW - captures /v/:id if present
 
   const { data: incidents = [], isLoading } = useQuery<Incident[]>({
     queryKey: ['/api/incidents'],
@@ -34,15 +36,14 @@ export default function Gallery() {
 
   const shareUrl = selectedMedia ? `${window.location.origin}/v/${selectedMedia.id}` : "";
 
+  // ✅ FIXED: reactively opens modal when /v/:id is present AND incidents are loaded
   useEffect(() => {
-    const path = window.location.pathname;
-    if (path.startsWith("/v/") && incidents.length > 0) {
-      const id = path.replace("/v/", "");
-      const match = incidents.find((i) => i.id === id);
+    if (params?.id && incidents.length > 0) {
+      const match = incidents.find((i) => i.id === params.id);
       if (match) {
         setSelectedMedia({
           id: match.id,
-          type: "video", // good enough, we know it's a video
+          type: match.mediaFiles?.[0] && match.mediaFiles[0].includes("youtube") ? "youtube" : "video",
           url: match.mediaFiles?.[0] ?? "",
           title: match.title,
           location: match.location,
@@ -52,9 +53,7 @@ export default function Gallery() {
         });
       }
     }
-  }, [incidents]);
-
-
+  }, [params?.id, incidents]); // ✅ depends on both params.id and incidents
 
   const isYouTubeUrl = (url: string) => {
     return url.includes('youtube.com') || url.includes('youtu.be');
@@ -348,14 +347,8 @@ export default function Gallery() {
                     >
                       Share Link
                     </Button>
-
-
-
-
-
                   </div>
                 </DialogHeader>
-
 
                 <div className="aspect-video bg-black rounded-lg overflow-hidden">
                   {selectedMedia.type === 'youtube' ? (
