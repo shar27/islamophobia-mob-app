@@ -315,15 +315,22 @@ export default function Gallery() {
               <>
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2">
-                    <AlertTriangle className={`w-5 h-5 ${selectedMedia.severity === 'critical' ? 'text-red-800' :
-                      selectedMedia.severity === 'high' ? 'text-red-600' :
-                        selectedMedia.severity === 'medium' ? 'text-orange-600' :
-                          'text-green-600'
-                      }`} />
+                    <AlertTriangle
+                      className={`w-5 h-5 ${selectedMedia.severity === "critical"
+                          ? "text-red-800"
+                          : selectedMedia.severity === "high"
+                            ? "text-red-600"
+                            : selectedMedia.severity === "medium"
+                              ? "text-orange-600"
+                              : "text-green-600"
+                        }`}
+                    />
                     {selectedMedia.title}
                   </DialogTitle>
-                  <div className="flex items-center gap-4 text-sm text-gray-600 justify-between">
-                    <div className="flex gap-4">
+
+                  {/* ✅ Changed to flex-col by default, switch to row only at lg breakpoint (≥1024px) */}
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 text-sm text-gray-600">
+                    <div className="flex flex-wrap gap-4">
                       <div className="flex items-center gap-1">
                         <MapPin className="w-4 h-4" />
                         {selectedMedia.location}
@@ -332,7 +339,11 @@ export default function Gallery() {
                         <Calendar className="w-4 h-4" />
                         {selectedMedia.date}
                       </div>
-                      <span className={`px-2 py-1 rounded text-xs font-medium ${getSeverityColor(selectedMedia.severity)}`}>
+                      <span
+                        className={`px-2 py-1 rounded text-xs font-medium ${getSeverityColor(
+                          selectedMedia.severity
+                        )}`}
+                      >
                         {selectedMedia.severity}
                       </span>
                     </div>
@@ -340,8 +351,11 @@ export default function Gallery() {
                     <Button
                       variant="outline"
                       size="sm"
+                      className="self-start lg:self-auto"
                       onClick={() => {
-                        navigator.clipboard.writeText(`${window.location.origin}/v/${selectedMedia?.incidentId ?? ""}`);
+                        navigator.clipboard.writeText(
+                          `${window.location.origin}/v/${selectedMedia?.incidentId ?? ""}`
+                        );
                         alert("✅ Shareable link copied!");
                       }}
                     >
@@ -349,6 +363,7 @@ export default function Gallery() {
                     </Button>
                   </div>
                 </DialogHeader>
+
 
                 <div className="aspect-video bg-black rounded-lg overflow-hidden">
                   {selectedMedia.type === 'youtube' ? (
