@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Video, X } from "lucide-react";
+import { Video, X, RefreshCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { RecordingForm, type RecordingFormValues } from "@/components/RecordingForm";
@@ -12,32 +12,65 @@ export function MediaUpload() {
   const [recordingTime, setRecordingTime] = useState(0);
   const [uploading, setUploading] = useState(false);
 
-  // ✅ NEW STATE: store both blobName and full pendingUrl
+  // ✅ New state
+  const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
+  const [availableCameras, setAvailableCameras] = useState<MediaDeviceInfo[]>([]);
+  const [currentDeviceIndex, setCurrentDeviceIndex] = useState<number>(0);
+
+  // ✅ Azure upload state
   const [uploadedBlobName, setUploadedBlobName] = useState<string | null>(null);
   const [uploadedBlobUrl, setUploadedBlobUrl] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // ✅ Detect iOS Safari
+  const isIOS = () =>
+   /iPad|iPhone|iPod/.test(navigator.userAgent) &&
+  typeof (window as any).MSStream === "undefined";
 
   useEffect(() => {
     if (mediaStream && videoRef.current) {
       videoRef.current.srcObject = mediaStream;
       videoRef.current.onloadedmetadata = () => {
-        videoRef.current?.play().catch((err) => {
-          console.warn("Autoplay blocked:", err);
-        });
+        videoRef.current?.play().catch((err) => console.warn("Autoplay blocked:", err));
       };
     }
   }, [mediaStream]);
 
+  // ✅ Get list of available cameras (needed for iOS switching)
+  const enumerateCameras = async () => {
+    try {
+      await navigator.mediaDevices.getUserMedia({ video: true }); // request once so labels are visible
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter((d) => d.kind === "videoinput");
+      setAvailableCameras(cams);
+    } catch (err) {
+      console.warn("Could not enumerate devices:", err);
+    }
+  };
+
+  const getStream = async (
+    mode: "user" | "environment" = facingMode,
+    deviceId?: string
+  ) => {
+    // stop previous stream tracks
+    mediaStream?.getTracks().forEach((t) => t.stop());
+
+    const constraints = deviceId
+      ? { video: { deviceId: { exact: deviceId } }, audio: true }
+      : { video: { facingMode: mode, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: true };
+
+    return await navigator.mediaDevices.getUserMedia(constraints);
+  };
+
   const startRecording = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: true,
-      });
+      if (isIOS() && availableCameras.length === 0) {
+        await enumerateCameras();
+      }
 
+      const stream = await getStream();
       setMediaStream(stream);
       setIsRecording(true);
       setRecordingTime(0);
@@ -48,13 +81,10 @@ export function MediaUpload() {
         : "video/webm";
 
       const recorder = new MediaRecorder(stream, { mimeType });
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunks.push(e.data);
-      };
+      recorder.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
 
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: mimeType });
-        console.log("🎥 Final Blob Size:", blob.size, "bytes");
         setRecordedBlob(blob);
         stream.getTracks().forEach((t) => t.stop());
         setIsRecording(false);
@@ -74,25 +104,35 @@ export function MediaUpload() {
   };
 
   const stopRecording = () => {
-    if (mediaRecorder) {
-      mediaRecorder.requestData();
-      mediaRecorder.stop();
-    }
+    mediaRecorder?.requestData();
+    mediaRecorder?.stop();
   };
 
-  const handleLocalFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      console.log("📂 Selected file:", file.name, file.size, "bytes");
-      setRecordedBlob(file);
+  // ✅ Flip camera with smart detection
+  const flipCamera = async () => {
+    try {
+      if (isIOS() && availableCameras.length > 1) {
+        const nextIndex = (currentDeviceIndex + 1) % availableCameras.length;
+        const nextDevice = availableCameras[nextIndex];
+        const stream = await getStream(undefined, nextDevice.deviceId);
+        setMediaStream(stream);
+        setCurrentDeviceIndex(nextIndex);
+      } else {
+        const newMode = facingMode === "user" ? "environment" : "user";
+        setFacingMode(newMode);
+        const stream = await getStream(newMode);
+        setMediaStream(stream);
+      }
+    } catch (err) {
+      console.error("Failed to flip camera:", err);
+      alert("Could not switch camera.");
     }
   };
 
   const handleDirectUpload = async () => {
     if (!recordedBlob) return alert("No file to upload.");
-    console.log("⬆️ Uploading file. Size:", recordedBlob.size, "bytes");
-
     setUploading(true);
+
     try {
       const ext = recordedBlob.type.includes("image")
         ? recordedBlob.type.split("/")[1] || "png"
@@ -109,14 +149,10 @@ export function MediaUpload() {
         throw new Error(`Upload failed: ${uploadResponse.status}`);
 
       const data = await uploadResponse.json();
-      console.log("✅ Uploaded to Azure:", data.pendingUrl);
-
-      // ✅ Save both blob name & full URL
       const blobName = data.pendingUrl.split("/").pop()?.split("?")[0] || "";
       setUploadedBlobName(blobName);
       setUploadedBlobUrl(data.pendingUrl);
-
-      setRecordedBlob(null); // clear preview
+      setRecordedBlob(null);
     } catch (err: any) {
       console.error("❌ Upload failed:", err);
       alert(`Upload failed: ${err.message || err}`);
@@ -126,13 +162,7 @@ export function MediaUpload() {
   };
 
   const handleMetadataSubmit = async (values: RecordingFormValues) => {
-    console.log("📝 Submitting metadata:", values);
-
-    if (!uploadedBlobUrl) {
-      alert("❌ No uploaded file URL found.");
-      return;
-    }
-
+    if (!uploadedBlobUrl) return alert("❌ No uploaded file URL found.");
     const payload = {
       title: values.title,
       location: values.location,
@@ -140,10 +170,8 @@ export function MediaUpload() {
       incidentTime: values.incidentTime,
       incidentType: values.incidentType,
       severity: "medium",
-      mediaFiles: [uploadedBlobName], // ✅ Use full Azure URL
+      mediaFiles: [uploadedBlobName],
     };
-
-    console.log("📦 Final payload to POST:", payload);
 
     const response = await fetch("/api/media-incidents", {
       method: "POST",
@@ -152,9 +180,8 @@ export function MediaUpload() {
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      console.error("❌ Server rejected metadata:", error);
-      alert("❌ Failed to save metadata. Check console for details.");
+      console.error("❌ Server rejected metadata");
+      alert("❌ Failed to save metadata.");
       return;
     }
 
@@ -172,11 +199,9 @@ export function MediaUpload() {
   return (
     <div className="space-y-4">
       {!uploadedBlobName && (
-        <>
-          <Button onClick={startRecording} variant="outline" size="sm" className="bg-red-500 text-white ">
-            <Video className="h-4 w-4 mr-2 " /> Record Video
-          </Button>
-        </>
+        <Button onClick={startRecording} variant="outline" size="sm" className="bg-red-500 text-white">
+          <Video className="h-4 w-4 mr-2" /> Record Video
+        </Button>
       )}
 
       {isRecording && (
@@ -189,13 +214,20 @@ export function MediaUpload() {
               autoPlay
               playsInline
             />
-            <div className="text-center mt-3">
+            <div className="text-center mt-3 flex flex-col gap-2 items-center">
               <div className="bg-red-600 text-white px-3 py-1 rounded-full inline-flex items-center gap-2 text-sm font-medium">
                 Recording: {formatRecordingTime(recordingTime)}
               </div>
-              <Button onClick={stopRecording} className="mt-3 bg-red-500 text-white">
-                Stop Recording
-              </Button>
+              <div className="flex gap-3">
+                <Button onClick={stopRecording} className="bg-red-500 text-white">
+                  Stop Recording
+                </Button>
+                {availableCameras.length > 1 || !isIOS() ? (
+                  <Button variant="secondary" onClick={flipCamera}>
+                    <RefreshCcw className="h-4 w-4 mr-2" /> Flip Camera
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -204,24 +236,11 @@ export function MediaUpload() {
       {recordedBlob && !uploadedBlobName && (
         <Card>
           <CardContent className="p-4 space-y-4">
-            {recordedBlob.type.startsWith("video/") ? (
-              <video src={URL.createObjectURL(recordedBlob)} controls className="w-full rounded-lg" />
-            ) : (
-              <img src={URL.createObjectURL(recordedBlob)} alt="Preview" className="w-full rounded-lg" />
-            )}
-
-            <Button
-              onClick={handleDirectUpload}
-              disabled={uploading}
-              className="w-full bg-primary text-white"
-            >
+            <video src={URL.createObjectURL(recordedBlob)} controls className="w-full rounded-lg" />
+            <Button onClick={handleDirectUpload} disabled={uploading} className="w-full bg-primary text-white">
               {uploading ? "Uploading..." : "Upload & Continue"}
             </Button>
-            <Button
-              onClick={() => setRecordedBlob(null)}
-              variant="destructive"
-              className="w-full"
-            >
+            <Button onClick={() => setRecordedBlob(null)} variant="destructive" className="w-full">
               <X className="h-4 w-4 mr-2" /> Discard
             </Button>
           </CardContent>
