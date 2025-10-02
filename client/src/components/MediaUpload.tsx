@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import Webcam from "react-webcam";
 import { Video, X, RefreshCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { RecordingForm, type RecordingFormValues } from "@/components/RecordingForm";
 
 export function MediaUpload() {
+  const [showCamera, setShowCamera] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
@@ -15,6 +17,7 @@ export function MediaUpload() {
   // Azure upload state
   const [uploadedBlobName, setUploadedBlobName] = useState<string | null>(null);
   const [uploadedBlobUrl, setUploadedBlobUrl] = useState<string | null>(null);
+  const [canFlip, setCanFlip] = useState(false);
 
   // Webcam related state
   const FACING_MODE_USER = "user";
@@ -23,62 +26,71 @@ export function MediaUpload() {
 
   const webcamRef = useRef<Webcam>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+useEffect(() => {
+  navigator.mediaDevices.enumerateDevices().then((devices) => {
+    const cameras = devices.filter((d) => d.kind === "videoinput");
+    setCanFlip(cameras.length > 1);
+  });
+}, []);
+
+  // Initialize camera
+  const initializeCamera = () => {
+    setShowCamera(true);
+    setCameraReady(false);
+  };
+
+  // Called when camera stream is ready
+  const handleUserMedia = (stream: MediaStream) => {
+    console.log("Camera ready, stream:", stream);
+    setCameraReady(true);
+  };
 
   // Start recording using react-webcam stream
   const startRecording = async () => {
-  try {
-    // Request a fresh stream with current facingMode
-    const constraints: MediaStreamConstraints = {
-      video: {
-        facingMode,
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-      },
-      audio: true,
-    };
-
-    const stream = await navigator.mediaDevices.getUserMedia(constraints);
-
-    // Attach the stream to react-webcam manually (for preview)
-    if (webcamRef.current && webcamRef.current.video) {
-      (webcamRef.current.video as HTMLVideoElement).srcObject = stream;
-    }
-
-    setIsRecording(true);
-    setRecordingTime(0);
-
-    const chunks: BlobPart[] = [];
-    const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
-      ? "video/webm;codecs=vp9"
-      : "video/webm";
-
-    const recorder = new MediaRecorder(stream, { mimeType });
-    recorder.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
-
-    recorder.onstop = () => {
-      const blob = new Blob(chunks, { type: mimeType });
-      setRecordedBlob(blob);
-      setIsRecording(false);
-      stream.getTracks().forEach((t) => t.stop()); // stop camera when done
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
+    try {
+      if (!webcamRef.current?.stream) {
+        alert("Camera not ready. Please wait a moment and try again.");
+        return;
       }
-    };
 
-    recorder.start();
-    setMediaRecorder(recorder);
-    timerRef.current = setInterval(() => setRecordingTime((t) => t + 1), 1000);
-  } catch (err) {
-    console.error("Camera/mic access error:", err);
-    alert("Could not access camera/microphone.");
-  }
-};
+      const stream = webcamRef.current.stream as MediaStream;
 
+      setIsRecording(true);
+      setRecordingTime(0);
+
+      const chunks: BlobPart[] = [];
+      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+        ? "video/webm;codecs=vp9"
+        : "video/webm";
+
+      const recorder = new MediaRecorder(stream, { mimeType });
+      recorder.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: mimeType });
+        setRecordedBlob(blob);
+        setIsRecording(false);
+        stream.getTracks().forEach((t) => t.stop()); // stop camera when done
+        if (timerRef.current) {
+          clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
+      };
+
+      recorder.start();
+      setMediaRecorder(recorder);
+      timerRef.current = setInterval(() => setRecordingTime((t) => t + 1), 1000);
+    } catch (err) {
+      console.error("Camera/mic access error:", err);
+      alert("Could not access camera/microphone.");
+    }
+  };
 
   const stopRecording = () => {
     mediaRecorder?.requestData();
     mediaRecorder?.stop();
+    setShowCamera(false);
+    setCameraReady(false);
   };
 
   const flipCamera = () => {
@@ -156,23 +168,24 @@ export function MediaUpload() {
 
   return (
     <div className="space-y-4">
-      {!uploadedBlobName && (
+      {!uploadedBlobName && !showCamera && (
         <Button
-          onClick={startRecording}
+          onClick={initializeCamera}
           variant="outline"
           size="sm"
-          disabled={isRecording}
           className="bg-red-500 text-white"
         >
           <Video className="h-4 w-4 mr-2" /> Record Video
         </Button>
       )}
 
-      {isRecording && (
+      {showCamera && (
         <Card>
           <CardContent className="p-4">
             <Webcam
+              key={facingMode}
               ref={webcamRef}
+              onUserMedia={handleUserMedia}
               className="w-full h-64 max-w-md mx-auto rounded-lg bg-black"
               mirrored={facingMode === FACING_MODE_USER}
               audio={true}
@@ -183,16 +196,37 @@ export function MediaUpload() {
               }}
             />
             <div className="text-center mt-3 flex flex-col gap-2 items-center">
-              <div className="bg-red-600 text-white px-3 py-1 rounded-full inline-flex items-center gap-2 text-sm font-medium">
-                Recording: {formatRecordingTime(recordingTime)}
-              </div>
+              {!cameraReady && (
+                <div className="text-sm text-muted-foreground">
+                  Initializing camera...
+                </div>
+              )}
+              {isRecording && (
+                <div className="bg-red-600 text-white px-3 py-1 rounded-full inline-flex items-center gap-2 text-sm font-medium">
+                  Recording: {formatRecordingTime(recordingTime)}
+                </div>
+              )}
               <div className="flex gap-3">
-                <Button onClick={stopRecording} className="bg-red-500 text-white">
-                  Stop Recording
-                </Button>
-                <Button variant="secondary" onClick={flipCamera} disabled={!webcamRef.current}>
-                  <RefreshCcw className="h-4 w-4 mr-2" /> Flip Camera
-                </Button>
+                {!isRecording && cameraReady && (
+                  <Button onClick={startRecording} className="bg-red-500 text-white">
+                    Start Recording
+                  </Button>
+                )}
+                {isRecording && (
+                  <Button onClick={stopRecording} className="bg-red-500 text-white">
+                    Stop Recording
+                  </Button>
+                )}
+                {canFlip && cameraReady && (
+                  <Button variant="secondary" onClick={flipCamera}>
+                    <RefreshCcw className="h-4 w-4 mr-2" /> Flip Camera
+                  </Button>
+                )}
+                {!isRecording && (
+                  <Button variant="outline" onClick={() => { setShowCamera(false); setCameraReady(false); }}>
+                    Cancel
+                  </Button>
+                )}
               </div>
             </div>
           </CardContent>
