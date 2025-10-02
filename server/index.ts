@@ -88,8 +88,8 @@ app.use(securityHeaders);
 // Apply attack detection globally but bot detection only for admin routes
 app.use(attackDetection);
 
-app.use(express.json({ limit: '1mb' })); // Reduced limit for security
-app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+app.use(express.json({ limit: '50mb' })); // Reduced limit for security
+app.use(express.urlencoded({ extended: false, limit: '50mb' }));
 
 // Serve uploaded files
 app.use('/uploads', express.static('uploads'));
