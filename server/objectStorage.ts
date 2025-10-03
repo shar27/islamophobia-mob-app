@@ -1,3 +1,5 @@
+
+
 import express, { Request, Response } from "express";
 import multer from "multer";
 import {
@@ -10,6 +12,8 @@ const router = express.Router();
 /* ------------------ ENV CONFIG ------------------ */
 const STORAGE_ACCOUNT =
   process.env.AZURE_STORAGE_ACCOUNT || "";
+  console.log("AZURE STORAGE ACCOUNT:", STORAGE_ACCOUNT);
+
 const STORAGE_KEY =
   process.env.AZURE_STORAGE_KEY || "";
 const PENDING_CONTAINER =

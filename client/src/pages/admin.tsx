@@ -22,42 +22,26 @@ import {
 import type { Incident } from "@shared/schema";
 
 export default function AdminPage() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
+
   const [error, setError] = useState("");
   const [publishing, setPublishing] = useState(false);
+  const [authState, setAuthState] = useState<{ isAuthenticated: boolean; user?: any } | null>(null);
+
+  useEffect(() => {
+  fetch("/api/auth/me", { credentials: "include" })
+    .then(res => res.json())
+
+    .then(data => setAuthState(data))
+    .catch(() => setAuthState({ isAuthenticated: false }));
+}, []);
+
 
   // --- Check Azure blob on component mount
-
-
-
-  // --- Simple admin login
-  const handleAuth = async () => {
-    try {
-      const response = await fetch("/api/admin/auth", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
-
-      const result = await response.json();
-      if (result.success) {
-        setIsAuthenticated(true);
-        setError("");
-      } else {
-        setError(result.error || "Invalid username or password");
-      }
-    } catch {
-      setError("Authentication failed. Please try again.");
-    }
-  };
-
 
   // --- Incidents (all) for the admin tabs
   const { data: allIncidents = [], isLoading } = useQuery({
     queryKey: ["/api/admin/incidents/all"],
-    enabled: isAuthenticated,
+    enabled: authState?.isAuthenticated === true,
   });
 
   // --- Pending media blobs (Azure "pending" container)
@@ -74,7 +58,7 @@ export default function AdminPage() {
       console.log("✅ Media fetched:", data);
       return data.blobs || [];
     },
-    enabled: isAuthenticated,
+    enabled: authState?.isAuthenticated === true,
   });
 
   // --- Public media blobs (Azure "public" container)
@@ -89,7 +73,7 @@ export default function AdminPage() {
       const data = await res.json();
       return data.blobs || [];
     },
-    enabled: isAuthenticated,
+    enabled: authState?.isAuthenticated === true,
   });
 
 
@@ -225,7 +209,7 @@ export default function AdminPage() {
 
 
 
-  
+
 
   // --- Delete (approved) incident
   async function deleteIncidentById(id: string) {
@@ -290,10 +274,17 @@ export default function AdminPage() {
     }
   }
 
+if (authState === null) {
+  return (
+    <div className="min-h-screen flex items-center justify-center">
+      <p>Loading...</p>
+    </div>
+  );
+}
 
 
 
-  if (!isAuthenticated) {
+  if (!authState?.isAuthenticated) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
         <Card className="w-full max-w-md">
@@ -309,42 +300,14 @@ export default function AdminPage() {
             </p>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="space-y-3">
-              <div>
-                <Label htmlFor="username" className="text-sm font-medium">
-                  Username
-                </Label>
-                <Input
-                  id="username"
-                  type="text"
-                  placeholder="Enter username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  data-testid="input-admin-username"
-                />
-              </div>
-              <div>
-                <Label htmlFor="password" className="text-sm font-medium">
-                  Password
-                </Label>
-                <Input
-                  id="password"
-                  type="password"
-                  placeholder="Enter password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  onKeyPress={(e) => e.key === "Enter" && handleAuth()}
-                  data-testid="input-admin-password"
-                />
-              </div>
-              {error && <p className="text-sm text-red-600">{error}</p>}
-            </div>
+
+            {error && <p className="text-sm text-red-600">{error}</p>}
+
             <Button
-              onClick={handleAuth}
               className="w-full"
-              data-testid="button-admin-login"
+              onClick={() => window.location.href = "/api/auth/login"}
             >
-              Access Admin Panel
+              Sign in
             </Button>
             <div className="text-center">
               <a
@@ -535,7 +498,16 @@ export default function AdminPage() {
               <p className="text-sm text-gray-600">Manage incident reports and media</p>
             </div>
             <div className="flex items-center gap-4">
-              <Button variant="outline" onClick={() => setIsAuthenticated(false)}>Logout</Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  fetch("/api/auth/logout", { method: "POST", credentials: "include" })
+                    .then(() => window.location.href = "/"); // or redirect back to login
+                }}
+              >
+                Logout
+              </Button>
+
               <a href="/"><Button variant="outline"><ArrowLeft className="h-4 w-4 mr-2" /> Back to Map</Button></a>
             </div>
           </div>

@@ -1,5 +1,5 @@
 // server/routes.ts
-import type { Express, Request, Response } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import rateLimit from "express-rate-limit";
 import { body, validationResult } from "express-validator";
@@ -8,6 +8,7 @@ import path from "path";
 import crypto from "crypto";
 import express from "express";
 import fetch from "node-fetch";
+import session from "express-session";
 import {
   BlobServiceClient,
   StorageSharedKeyCredential,
@@ -29,7 +30,7 @@ import { setupUserSubmissionRoutes } from "./user-submission-routes";
 import contactRoutes from "./contact-routes";
 import { registerYouTubeRoutes } from "./youtube-routes";
 import { sql } from "drizzle-orm";
-
+import authRouter from './auth'
 // ---------------------------
 // Geocode proxy
 // ---------------------------
@@ -653,9 +654,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ---------------------------
   // Mount other route groups
   // ---------------------------
+  app.use(
+  session({
+    secret: process.env.SESSION_SECRET || "fallback_secret",
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      secure: process.env.NODE_ENV === "production", // cookie only over HTTPS in prod
+      httpOnly: true,
+      maxAge: 1000 * 60 * 60, // 1 hour
+    },
+  })
+);
+
   app.use("/api/social", socialRoutes);
   app.use("/api/sentiment", sentimentRoutes);
   app.use("/api/email", emailRoutes);
+  // Auth endpoints (login, callback, me, logout)
+app.use("/api/auth", authRouter);
+
   setupUserSubmissionRoutes(app);
 
   const { setupGDPRRoutes } = await import("./gdpr-routes");
@@ -665,8 +682,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // If you also use separate admin-routes elsewhere, you can still mount them,
   // but this file already provides the admin endpoints needed by Admin UI.
-  const { adminRoutes } = await import("./admin-routes");
-  app.use("/api/admin", adminRoutes);
+function requireAuth(req: any, res: Response, next: NextFunction) {
+  if (req.session?.isAuthenticated) {
+    return next();
+  }
+  return res.status(401).json({ error: "Unauthorized" });
+}
+
+
+const { adminRoutes } = await import("./admin-routes");
+app.use("/api/admin", requireAuth, adminRoutes);
+
 
   app.use("/api/geocode", geocodeRouter);
   registerYouTubeRoutes(app);
