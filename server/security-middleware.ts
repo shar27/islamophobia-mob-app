@@ -111,6 +111,7 @@ export const attackDetection = (req: Request, res: Response, next: NextFunction)
       req.path.endsWith('.ts') ||
       req.path.endsWith('.tsx') ||
       req.path.endsWith('.css') ||
+      req.path.startsWith('/api/auth/') || 
       process.env.NODE_ENV === 'development') {
     return next();
   }
