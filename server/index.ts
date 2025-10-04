@@ -9,11 +9,30 @@ import { scheduler } from "./scheduler";
 import { securityHeaders, botDetection, attackDetection } from "./security-middleware";
 import { adminRoutes } from "./admin-routes";
 import { geocodeRouter } from "./routes";
+import session from "express-session";
+import MemoryStore from "memorystore";
 
 
 const app = express();
 
-// Trust proxy for rate limiting (needed for Replit deployment)
+const MemoryStoreFactory = MemoryStore(session);
+
+app.use(
+  session({
+    secret: process.env.SESSION_SECRET!, // already defined in your .env
+    resave: false,
+    saveUninitialized: false,
+    store: new MemoryStoreFactory({ checkPeriod: 86400000 }), // clean expired every 24h
+    cookie: {
+      secure: process.env.NODE_ENV === "production", // true on Azure HTTPS
+      httpOnly: true,
+      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      maxAge: 1000 * 60 * 60 * 24, // 1 day
+    },
+  })
+);
+
+// Trust proxy for rate limiting (needed for azure deployment)
 app.set('trust proxy', 1);
 
 // Security middleware - adjusted for development
