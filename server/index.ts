@@ -14,7 +14,7 @@ import MemoryStore from "memorystore";
 
 
 const app = express();
-
+app.set('trust proxy', 1);
 const MemoryStoreFactory = MemoryStore(session);
 
 app.use(
@@ -33,7 +33,7 @@ app.use(
 );
 
 // Trust proxy for rate limiting (needed for azure deployment)
-app.set('trust proxy', 1);
+
 
 // Security middleware - adjusted for development
 app.use(
