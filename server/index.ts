@@ -6,7 +6,7 @@ import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import { securityMiddleware, setSecurityHeaders } from "./security";
 import { scheduler } from "./scheduler";
-import { securityHeaders, botDetection, attackDetection } from "./security-middleware";
+// import { securityHeaders, botDetection, attackDetection } from "./security-middleware";
 import { adminRoutes } from "./admin-routes";
 import { geocodeRouter } from "./routes";
 import session from "express-session";
@@ -103,9 +103,9 @@ app.use(generalLimiter);
 // Additional security middleware
 app.use(setSecurityHeaders);
 app.use(securityMiddleware);
-app.use(securityHeaders);
+// app.use(securityHeaders);
 // Apply attack detection globally but bot detection only for admin routes
-app.use(attackDetection);
+// app.use(attackDetection);
 
 app.use(express.json({ limit: '50mb' })); // Reduced limit for security
 app.use(express.urlencoded({ extended: false, limit: '50mb' }));

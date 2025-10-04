@@ -1,12 +1,12 @@
 import "dotenv/config";
 import { Router } from "express";
-import {
-  loginRateLimit,
-  bruteForceProtection,
-  botDetection,
-  recordFailedLogin,
-  recordSuccessfulLogin,
-} from "./security-middleware";
+// import {
+//   loginRateLimit,
+//   bruteForceProtection,
+//   botDetection,
+//   recordFailedLogin,
+//   recordSuccessfulLogin,
+// } from "./security-middleware";
 import {
   BlobServiceClient,
   StorageSharedKeyCredential,
@@ -31,23 +31,23 @@ const blobService = new BlobServiceClient(
 );
 
 /** ==== SECURITY FOR ADMIN ROUTES ==== */
-router.use(botDetection);
+// router.use(botDetection);
 
 /** ==== AUTH ==== */
-router.post("/auth", loginRateLimit, bruteForceProtection, (req, res) => {
-  const { username, password } = req.body as { username?: string; password?: string };
-  const ip = req.ip || "unknown";
+// router.post("/auth", loginRateLimit, bruteForceProtection, (req, res) => {
+//   const { username, password } = req.body as { username?: string; password?: string };
+//   const ip = req.ip || "unknown";
 
-  if (username === "shar27" && password === "Le0nard012") {
-    recordSuccessfulLogin(ip);
-    console.log(`[SECURITY] ✅ Admin login from ${ip}`);
-    return res.json({ success: true, message: "Authentication successful" });
-  }
+//   if (username === "shar27" && password === "Le0nard012") {
+//     recordSuccessfulLogin(ip);
+//     console.log(`[SECURITY] ✅ Admin login from ${ip}`);
+//     return res.json({ success: true, message: "Authentication successful" });
+//   }
 
-  recordFailedLogin(ip);
-  console.log(`[SECURITY] ❌ Failed login from ${ip}`);
-  return res.status(401).json({ success: false, error: "Invalid username or password" });
-});
+//   recordFailedLogin(ip);
+//   console.log(`[SECURITY] ❌ Failed login from ${ip}`);
+//   return res.status(401).json({ success: false, error: "Invalid username or password" });
+// });
 
 /** ==== INCIDENT FEEDS (EXISTING FLOW) ==== */
 router.get("/incidents/all", async (_req, res) => {
@@ -55,7 +55,7 @@ router.get("/incidents/all", async (_req, res) => {
     const { storage } = await import("./storage");
     const all = await storage.getAllIncidents();
     res.json(all);
-  } catch (err) {
+  } catch (err) {  
     console.error("❌ Failed to fetch incidents:", err);
     res.status(500).json({ error: "Failed to fetch incidents" });
   }
