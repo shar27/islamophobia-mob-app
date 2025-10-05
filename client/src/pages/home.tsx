@@ -1126,23 +1126,31 @@ export default function Home() {
                           </span>
                         </div>
                         <p className="text-sm text-gray-600 mb-2 line-clamp-3">
-                          {incident.description.includes('Source:') ? (
-                            <>
-                              {incident.description.split('Source:')[0].trim()}
-                              <br />
-                              <a
-                                href={incident.description.split('Source:')[1].trim()}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-blue-600 hover:text-blue-800 underline text-xs"
-                              >
-                                📰 Read news source
-                              </a>
-                            </>
-                          ) : (
-                            incident.description
-                          )}
+                          {(() => {
+                            const match = incident.description.match(/https?:\/\/[^\s]+/);
+                            const text = incident.description.replace(/https?:\/\/[^\s]+/, "").trim();
+
+                            return (
+                              <>
+                                {text}
+                                {match && (
+                                  <>
+                                    <br />
+                                    <a
+                                      href={match[0]}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-blue-600 hover:text-blue-800 underline text-xs"
+                                    >
+                                      🔗 View Source
+                                    </a>
+                                  </>
+                                )}
+                              </>
+                            );
+                          })()}
                         </p>
+
                         <div className="flex flex-col sm:flex-row sm:items-center sm:space-x-4 text-xs text-gray-500 gap-1 sm:gap-0">
                           <span className="flex items-center">
                             <MapPin className="inline h-3 w-3 mr-1" />
