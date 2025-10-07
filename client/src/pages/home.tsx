@@ -1118,9 +1118,34 @@ export default function Home() {
                       ></div>
                       <div className="flex-1 min-w-0">
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-2 gap-1">
-                          <h3 className="text-sm font-medium text-gray-900 line-clamp-2">
-                            {incident.title}
-                          </h3>
+                         <h3 className="text-sm font-medium text-gray-900 line-clamp-2">
+  {(() => {
+    const match = incident.description.match(/https?:\/\/[^\s]+/);
+    if (match) {
+      const url = match[0].toLowerCase();
+      if (
+        url.includes("bbc.") ||
+        url.includes("guardian.") ||
+        url.includes("independent.") ||
+        url.includes("telegraph.") ||
+        url.includes("times.") ||
+        url.includes("aljazeera.") ||
+        url.includes("5pillarsuk.") ||
+        url.includes("sky.")
+      ) {
+        return "News Report";
+      } else if (url.includes("twitter.com") || url.includes("x.com")) {
+        return "Social Media Incident Report";
+      } else if (url.includes("youtube.com") || url.includes("youtu.be")) {
+        return "YouTube Video Report";
+      }
+    }
+
+    // If no URL, fallback to original title
+    return incident.title;
+  })()}
+</h3>
+
                           <span className="text-xs text-gray-500 flex-shrink-0">
                             {formatDate(incident.incidentDate)}
                           </span>
