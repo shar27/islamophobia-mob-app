@@ -1128,46 +1128,65 @@ export default function Home() {
                         <p className="text-sm text-gray-600 mb-2 sm:line-clamp-3">
                           {(() => {
                             const match = incident.description.match(/https?:\/\/[^\s]+/);
+                            const hasMedia = incident.mediaFiles && incident.mediaFiles.length > 0;
+                            const videoLink = hasMedia
+                              ? `${window.location.origin}/v/${incident.id}`
+                              : null;
+
                             let text = incident.description
-                              .replace(/https?:\/\/[^\s]+/, "")         // remove URL
-                              .replace(/(source\s*url:|original\s*url:)/gi, "") // remove "Source URL:" or "Original URL:"
-                              .replace(/\s{2,}/g, " ")                  // clean up double spaces
+                              .replace(/https?:\/\/[^\s]+/, "")
+                              .replace(/(source\s*url:|original\s*url:)/gi, "")
+                              .replace(/\s{2,}/g, " ")
                               .trim();
 
                             if (match) {
-      const url = match[0];
-      if (
-        url.includes("bbc.") ||
-        url.includes("guardian.") ||
-        url.includes("independent.") ||
-        url.includes("telegraph.") ||
-        url.includes("times.") ||
-        url.includes("aljazeera.") ||
-        url.includes("sky.")
-      ) {
-        text = "Incident reported via news article.";
-      } else if (url.includes("twitter.com") || url.includes("x.com")) {
-        text = "Incident reported via social media post.";
-      } else if (url.includes("youtube.com") || url.includes("youtu.be")) {
-        text = "Incident reported via YouTube video.";
-      }
-    }
+                              const url = match[0];
+                              if (
+                                url.includes("bbc.") ||
+                                url.includes("guardian.") ||
+                                url.includes("independent.") ||
+                                url.includes("telegraph.") ||
+                                url.includes("times.") ||
+                                url.includes("aljazeera.") ||
+                                url.includes("sky.")
+                              ) {
+                                text = "Incident reported via news article.";
+                              } else if (url.includes("twitter.com") || url.includes("x.com")) {
+                                text = "Incident reported via social media post.";
+                              } else if (url.includes("youtube.com") || url.includes("youtu.be")) {
+                                text = "Incident reported via YouTube video.";
+                              }
+                            } else if (hasMedia) {
+                              text = "Incident captured on video evidence.";
+                            }
                             return (
                               <>
                                 {text}
-                                {match && (
+                                {hasMedia ? (
+                                  <>
+                                    <br />
+                                    <a
+                                      href={videoLink}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-blue-600 hover:text-blue-800 underline text-xs"
+                                    >
+                                      🎥 View Video
+                                    </a>
+                                  </>
+                                ) : match ? (
                                   <>
                                     <br />
                                     <a
                                       href={match[0]}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      className="text-blue-600 hover:text-blue-800 underline text-xs block"
+                                      className="text-blue-600 hover:text-blue-800 underline text-xs"
                                     >
                                       🔗 View Source
                                     </a>
                                   </>
-                                )}
+                                ) : null}
                               </>
                             );
                           })()}
