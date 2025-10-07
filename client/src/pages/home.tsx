@@ -1156,7 +1156,7 @@ export default function Home() {
                             const hasMedia = incident.mediaFiles && incident.mediaFiles.length > 0;
                             const videoLink = hasMedia
                               ? `${window.location.origin}/v/${incident.id}`
-                              : null;
+                              : undefined;
 
                             let text = incident.description
                               .replace(/https?:\/\/[^\s]+/, "")
