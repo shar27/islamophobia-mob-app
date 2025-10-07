@@ -21,7 +21,7 @@ const navigationItems = [
   { href: '/gallery', label: 'Media Gallery', icon: Images },
   // { href: '/admin', label: 'Admin Panel', icon: Shield },
 ];
-
+//test
 export function Navigation() {
   const [location] = useLocation();
   const [isOpen, setIsOpen] = useState(false);
