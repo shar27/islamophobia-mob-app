@@ -19,7 +19,7 @@ const navigationItems = [
   { href: '/', label: 'Home', icon: Home },
   { href: '/upload', label: 'Upload Youtube/Tiktok', icon: Film },
   { href: '/gallery', label: 'Media Gallery', icon: Images },
-  { href: '/admin', label: 'Admin Panel', icon: Shield },
+  // { href: '/admin', label: 'Admin Panel', icon: Shield },
 ];
 
 export function Navigation() {
