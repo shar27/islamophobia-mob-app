@@ -68,7 +68,7 @@ export function RecordingForm({
   const fetchSuggestions = async (value: string) => {
     if (!value || value.length < 3) return [];
     try {
-      const res = await fetch(`/api/geocode?query=${encodeURIComponent(value)}`);
+      const res = await fetch(`/api/geocode?query=${encodeURIComponent("UK " + value)}`);
       if (!res.ok) throw new Error(`Geocode API failed with status ${res.status}`);
       const data = await res.json();
       return data.results?.map((r: any) => r.address) || [];
