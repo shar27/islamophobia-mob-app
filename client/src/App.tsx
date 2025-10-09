@@ -36,6 +36,9 @@ function Router() {
           <p className="text-xs text-gray-400">
             Comprehensive tracking and reporting of Islamophobic incidents across the UK
           </p>
+           <p className="text-xs text-gray-400">
+          Made by Shariq JIlani Ahmed
+          </p>
         </div>
       </footer>
     </div>
