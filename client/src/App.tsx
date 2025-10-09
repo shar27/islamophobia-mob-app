@@ -37,7 +37,7 @@ function Router() {
             Comprehensive tracking and reporting of Islamophobic incidents across the UK
           </p>
            <p className="text-xs text-gray-400">
-          Made by Shariq JIlani Ahmed
+          Made by Shariq JIlani Ahmed <a className="text-gray-600 hover:text-gray-700" href="https://www.linkedin.com/in/shariq-ahmed-627905282">Follow me on Linkedin</a>
           </p>
         </div>
       </footer>
