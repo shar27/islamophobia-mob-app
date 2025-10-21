@@ -373,6 +373,7 @@ export default function Gallery() {
                       frameBorder="0"
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                       allowFullScreen
+                      referrerPolicy="strict-origin-when-cross-origin"
                       title={selectedMedia.title}
                     />
                   ) : selectedMedia.type === 'video' ? (
