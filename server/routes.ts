@@ -184,15 +184,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // All incidents (admin)
-  app.get("/api/incidents/all", async (req: Request, res: Response) => {
-    try {
-      const incidents = await storage.getAllIncidents();
-      res.json(incidents);
-    } catch (error) {
-      console.error("Error fetching all incidents:", error);
-      res.status(500).json({ message: "Failed to fetch all incidents" });
-    }
-  });
+  // app.get("/api/incidents/all", async (req: Request, res: Response) => {
+  //   try {
+  //     const incidents = await storage.getAllIncidents();
+  //     res.json(incidents);
+  //   } catch (error) {
+  //     console.error("Error fetching all incidents:", error);
+  //     res.status(500).json({ message: "Failed to fetch all incidents" });
+  //   }
+  // });
 
   // Approve
   app.post("/api/incidents/:id/approve", async (req: Request, res: Response) => {
@@ -683,10 +683,22 @@ app.use("/api/auth", authRouter);
   // If you also use separate admin-routes elsewhere, you can still mount them,
   // but this file already provides the admin endpoints needed by Admin UI.
 function requireAuth(req: any, res: Response, next: NextFunction) {
-  if (req.session?.isAuthenticated) {
-    return next();
+  console.log("🔐 requireAuth (routes.ts):", {
+    isAuthenticated: req.session?.isAuthenticated,
+    hasUser: !!req.session?.user,
+    roles: req.session?.user?.roles
+  });
+
+  if (!req.session?.isAuthenticated || !req.session?.user) {
+    console.error("❌ Auth failed");
+    return res.status(401).json({ error: "Unauthorized" });
   }
-  return res.status(401).json({ error: "Unauthorized" });
+  
+  // ✅ Copy session.user to req.user for downstream routes
+  req.user = req.session.user;
+  
+  console.log("✅ Auth passed:", req.user.email);
+  next();
 }
 
 

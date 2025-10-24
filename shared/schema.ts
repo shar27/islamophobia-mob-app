@@ -5,6 +5,8 @@ import {
   timestamp,
   doublePrecision,
   jsonb,
+  varchar,
+  boolean
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -38,6 +40,9 @@ export const incidents = pgTable("incidents", {
 
   createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`).notNull(),
   isApproved: text("is_approved").default("pending").notNull(),
+  sourceUrl: varchar("source_url", { length: 500 }),
+  partnerId: varchar("partner_id", { length: 100 }),
+
 });
 
 export const insertIncidentSchema = createInsertSchema(incidents)
@@ -80,6 +85,9 @@ export const insertIncidentSchema = createInsertSchema(incidents)
     latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180),
     mediaFiles: z.array(z.string()).optional().default([]),
+    sourceUrl: z.string().optional().nullable(),
+partnerId: z.string().optional().nullable(),
+
   })
   .refine(
     (data) => {
@@ -177,3 +185,29 @@ export const insertSentimentPostSchema = createInsertSchema(sentimentPosts).omit
 });
 export type InsertSentimentPost = z.infer<typeof insertSentimentPostSchema>;
 export type SentimentPost = typeof sentimentPosts.$inferSelect;
+
+
+/* ----------------------- PARTNERS ----------------------- */
+export const partners = pgTable("partners", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  domain: varchar("domain", { length: 255 }).notNull(),
+  entraIdEmail: varchar("entra_id_email", { length: 255 }).unique(),
+  entraIdObjectId: varchar("entra_id_object_id", { length: 255 }).unique(),
+  createdAt: timestamp("created_at").default(sql`CURRENT_TIMESTAMP`),
+  isActive: boolean("is_active").default(true),
+  settings: jsonb("settings").$type<Record<string, any> | null>().default({}),
+});
+
+export const insertPartnerSchema = createInsertSchema(partners)
+  .extend({
+    name: z.string().min(1).max(100),
+    domain: z.string().min(3).max(255),
+    entraIdEmail: z.string().email().optional().nullable(),
+    entraIdObjectId: z.string().optional().nullable(),
+    isActive: z.boolean().default(true),
+    settings: z.record(z.any()).optional().default({}),
+  });
+
+export type InsertPartner = z.infer<typeof insertPartnerSchema>;
+export type Partner = typeof partners.$inferSelect;

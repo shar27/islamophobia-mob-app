@@ -9,7 +9,8 @@
     // ⬇️ CHANGE THIS: switch from "node" to "bundler"
     // "bundler" matches Vite's module resolution and supports "exports" in package.json
     "moduleResolution": "bundler",
-    "types": ["node", "@azure/functions", "vite/client"],
+    "types": ["node", "vite/client"],
+    "typeRoots": ["./node_modules/@types", "./server/types"],
     "strict": true,
     "lib": ["esnext", "dom", "dom.iterable"],
     "jsx": "react-jsx", // ⬅️ change from "preserve" for React 17+ / Vite

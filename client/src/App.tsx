@@ -10,6 +10,7 @@ import Gallery from "@/pages/gallery";
 import Admin from "@/pages/admin";
 import NotFound from "@/pages/not-found";
 import { PrivacyPage } from "@/pages/privacy";
+import PartnerSubmitPage from "@/pages/partner-submit";
 
 function Router() {
   return (
@@ -22,6 +23,7 @@ function Router() {
           <Route path="/gallery" component={Gallery} />
            <Route path="/v/:id" component={Gallery} />
           <Route path="/admin" component={Admin} />
+          <Route path="/partner-submit/:partnerName+" component={PartnerSubmitPage} />
           <Route path="/privacy" component={PrivacyPage} />
           <Route component={NotFound} />
         </Switch>

@@ -55,13 +55,50 @@ router.get("/callback", async (req: any, res) => {
       { code_verifier: req.session.code_verifier }
     );
 
-    const claims = tokenSet.claims();
-    req.session.isAuthenticated = true;
-    req.session.user = {
-      sub: claims.sub,
-      name: claims.name,
-      email: claims.email,
-    };
+const claims = tokenSet.claims();
+console.log("🔐 Azure claims:", claims);
+
+// --- Use roles from Azure AD token ---
+let roles: string[] = [];
+
+// First, try to get roles from the token claims (Azure AD App Roles)
+if (claims.roles && Array.isArray(claims.roles)) {
+  roles = claims.roles;
+  console.log("✅ Roles assigned from Azure AD:", roles);
+}
+
+// Fallback: If no roles in token, assign based on email domain
+if (roles.length === 0 && claims.email) {
+  const domain = claims.email.split("@")[1]?.toLowerCase() || "";
+  console.log("📧 Extracted domain:", domain);
+
+  switch (domain) {
+    case "swiftukproperties.co.uk":
+      roles = ["SuperAdmin"];
+      break;
+    case "highwycombeelectrician.co.uk":
+      roles = ["Partner_HighWycombe"];
+      break;
+    case "manchesterbuilder.co.uk":
+      roles = ["Partner_Manchester"];
+      break;
+    default:
+      roles = [];
+  }
+  
+  if (roles.length > 0) {
+    console.log("✅ Roles assigned from email domain:", roles);
+  }
+}
+
+req.session.isAuthenticated = true;
+req.session.user = {
+  sub: claims.sub,
+  name: claims.name,
+  email: claims.email,
+  roles,
+};
+console.log("✅ Session user created:", req.session.user);
 
     res.redirect("/admin");
   } catch (err) {
@@ -69,6 +106,7 @@ router.get("/callback", async (req: any, res) => {
     res.status(401).send("Login failed");
   }
 });
+
 
 // Session check
 router.get("/me", (req: any, res) => {

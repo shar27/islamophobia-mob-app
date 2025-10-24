@@ -336,6 +336,10 @@ if (authState === null) {
     (incident: any) =>
       incident.isApproved === "rejected" || incident.is_approved === "rejected"
   );
+  // --- Role-based access control ---
+const roles = authState?.user?.roles || [];
+const isSuperAdmin = roles.includes("SuperAdmin");
+
 
   const getSeverityColor = (severity: string) => {
     switch (severity) {
@@ -501,8 +505,19 @@ if (authState === null) {
               <Button
                 variant="outline"
                 onClick={() => {
-                  fetch("/api/auth/logout", { method: "POST", credentials: "include" })
-                    .then(() => window.location.href = "/"); // or redirect back to login
+                fetch("/api/auth/logout", { method: "POST", credentials: "include" })
+    .then(res => res.json())
+    .then(data => {
+      if (data.logoutUrl) {
+        window.location.href = data.logoutUrl; // go to Azure logout endpoint
+      } else {
+        window.location.href = "/"; // fallback to home
+      }
+    })
+    .catch(err => {
+      console.error("Logout failed", err);
+      window.location.href = "/";
+    });
                 }}
               >
                 Logout
@@ -523,9 +538,9 @@ if (authState === null) {
         ) : (
           <Tabs defaultValue="pending" className="w-full">
             <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="pending"><Clock className="h-4 w-4" /> Pending ({pendingIncidents.length})</TabsTrigger>
-              <TabsTrigger value="approved"><CheckCircle className="h-4 w-4" /> Approved ({approvedIncidents.length})</TabsTrigger>
-              <TabsTrigger value="rejected"><XCircle className="h-4 w-4" /> Rejected ({rejectedIncidents.length})</TabsTrigger>
+              <TabsTrigger  value="pending"><Clock className="h-4 w-4" /> Pending ({pendingIncidents.length})</TabsTrigger>
+              <TabsTrigger disabled={!isSuperAdmin} value="approved"><CheckCircle className="h-4 w-4" /> Approved ({approvedIncidents.length})</TabsTrigger>
+              <TabsTrigger disabled={!isSuperAdmin} value="rejected"><XCircle className="h-4 w-4" /> Rejected ({rejectedIncidents.length})</TabsTrigger>
             </TabsList>
 
             <TabsContent value="pending" className="mt-6">

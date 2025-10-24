@@ -1,19 +1,62 @@
 import "dotenv/config";
 import { Router } from "express";
-// import {
-//   loginRateLimit,
-//   bruteForceProtection,
-//   botDetection,
-//   recordFailedLogin,
-//   recordSuccessfulLogin,
-// } from "./security-middleware";
+import express, { type Request, Response, NextFunction } from "express";
 import {
   BlobServiceClient,
   StorageSharedKeyCredential,
 } from "@azure/storage-blob";
 import { eq, sql } from "drizzle-orm";
+import { incidents } from "@shared/schema";
+import { partnerIdFromRoles } from "@/lib/utils";
+
+// Add these declarations at the top of admin-routes.ts, after imports
+declare global {
+  namespace Express {
+    interface Request {
+      user?: {
+        sub: string;
+        name: string;
+        email: string;
+        roles: string[];
+      };
+    }
+  }
+}
+
+declare module 'express-session' {
+  interface SessionData {
+    isAuthenticated?: boolean;
+    user?: {
+      sub: string;
+      name: string;
+      email: string;
+      roles: string[];
+    };
+    code_verifier?: string;
+  }
+}
 
 const router = Router();
+
+function requireAuth(req: Request, res: Response, next: NextFunction) {
+  console.log("🔐 requireAuth check:", {
+    isAuthenticated: req.session?.isAuthenticated,
+    hasUser: !!req.session?.user,
+    roles: req.session?.user?.roles
+  });
+
+  if (!req.session?.isAuthenticated || !req.session?.user) {
+    console.error("❌ Auth failed - no session");
+    return res.status(401).json({ message: "Not authenticated" });
+  }
+  
+  // ✅ CRITICAL FIX: Copy session.user to req.user
+  req.user = req.session.user;
+  
+  console.log("✅ Auth passed for user:", req.user.email, "roles:", req.user.roles);
+  next();
+}
+
 
 /** ==== ENV / AZURE CONFIG ==== */
 const STORAGE_ACCOUNT = process.env.AZURE_STORAGE_ACCOUNT || "";
@@ -30,36 +73,30 @@ const blobService = new BlobServiceClient(
   credential
 );
 
-/** ==== SECURITY FOR ADMIN ROUTES ==== */
-// router.use(botDetection);
 
-/** ==== AUTH ==== */
-// router.post("/auth", loginRateLimit, bruteForceProtection, (req, res) => {
-//   const { username, password } = req.body as { username?: string; password?: string };
-//   const ip = req.ip || "unknown";
-
-//   if (username === "shar27" && password === "Le0nard012") {
-//     recordSuccessfulLogin(ip);
-//     console.log(`[SECURITY] ✅ Admin login from ${ip}`);
-//     return res.json({ success: true, message: "Authentication successful" });
-//   }
-
-//   recordFailedLogin(ip);
-//   console.log(`[SECURITY] ❌ Failed login from ${ip}`);
-//   return res.status(401).json({ success: false, error: "Invalid username or password" });
-// });
-
-/** ==== INCIDENT FEEDS (EXISTING FLOW) ==== */
-router.get("/incidents/all", async (_req, res) => {
+router.get("/incidents/all", requireAuth, async (req: Request, res: Response) => {
   try {
-    const { storage } = await import("./storage");
-    const all = await storage.getAllIncidents();
-    res.json(all);
-  } catch (err) {  
+    const { db } = await import("./db");
+    const roles = req.user?.roles || [];
+
+    if (roles.includes("SuperAdmin")) {
+      const all = await db.select().from(incidents);
+      return res.json(all);
+    }
+
+    const partnerId = partnerIdFromRoles(roles);
+    if (partnerId) {
+      const rows = await db.select().from(incidents).where(eq(incidents.partnerId, partnerId));
+      return res.json(rows);
+    }
+
+    res.status(403).json({ message: "Access denied" });
+  } catch (err) {
     console.error("❌ Failed to fetch incidents:", err);
     res.status(500).json({ error: "Failed to fetch incidents" });
   }
 });
+
 
 router.get("/pending-incidents", async (_req, res) => {
   try {
