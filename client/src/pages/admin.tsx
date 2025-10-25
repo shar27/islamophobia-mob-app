@@ -76,7 +76,22 @@ export default function AdminPage() {
     enabled: authState?.isAuthenticated === true,
   });
 
+ // --- Role-based access control ---
+const roles = authState?.user?.roles || [];
+const isSuperAdmin = roles.includes("SuperAdmin");
 
+useEffect(() => {
+  const incidents = allIncidents as any[];
+  if (incidents && incidents.length > 0) {
+    console.log("🔍 All incidents received:", incidents);
+    console.log("📊 Total count:", incidents.length);
+    incidents.forEach((inc: any) => {
+      console.log(`  - ${inc.id}: ${inc.title} [${inc.isApproved || inc.is_approved}] partnerId: ${inc.partnerId || inc.partner_id}`);
+    });
+  } else {
+    console.log("⚠️ No incidents returned from backend");
+  }
+}, [allIncidents]);
   // -------------- Unified Approve Flow --------------
 
   // Guards to detect what is being approved
@@ -323,6 +338,9 @@ if (authState === null) {
       </div>
     );
   }
+ 
+
+
 
   const pendingIncidents = (allIncidents as any[]).filter(
     (incident: any) =>
@@ -336,9 +354,7 @@ if (authState === null) {
     (incident: any) =>
       incident.isApproved === "rejected" || incident.is_approved === "rejected"
   );
-  // --- Role-based access control ---
-const roles = authState?.user?.roles || [];
-const isSuperAdmin = roles.includes("SuperAdmin");
+
 
 
   const getSeverityColor = (severity: string) => {

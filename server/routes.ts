@@ -168,6 +168,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     body("allowContact").isIn(["yes", "no"]),
     body("latitude").isFloat({ min: -90, max: 90 }),
     body("longitude").isFloat({ min: -180, max: 180 }),
+    body("partnerId").optional().isString(), // ← ADD THIS LINE
+    body("sourceUrl").optional().isString(), // ← ADD THIS TOO if not already there
   ];
 
   // ---------------------------
