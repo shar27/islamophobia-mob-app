@@ -165,6 +165,9 @@ export class DatabaseStorage implements IStorage {
         mediaFiles: normalizedMedia, // serialized as JSONB array
         shareableUrl,
         isApproved: "pending",
+      partnerId: insertIncident.partnerId || null, // ← maps to partner_id
+sourceUrl: insertIncident.sourceUrl || null,   // ← maps to source_url
+
       })
       .returning();
 
