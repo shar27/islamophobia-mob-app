@@ -23,7 +23,7 @@ function Router() {
           <Route path="/gallery" component={Gallery} />
            <Route path="/v/:id" component={Gallery} />
           <Route path="/admin" component={Admin} />
-          <Route path="/partner-submit/:partnerName+" component={PartnerSubmitPage} />
+          <Route path="/partner-submit/:partnerName" component={PartnerSubmitPage} />
           <Route path="/privacy" component={PrivacyPage} />
           <Route component={NotFound} />
         </Switch>
