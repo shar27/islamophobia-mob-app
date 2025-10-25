@@ -6,17 +6,18 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function partnerIdFromRoles(roles: string[]): string | null {
-  const role = roles.find(r => r.startsWith("Partner_"));
-  if (!role) return null;
-
-  const mapping: Record<string, string> = {
-    Partner_HighWycombe: "highwycombe-electrician",
-    Partner_Manchester: "manchester-builder",
-    // Add more mappings here
-  };
-
+  // SuperAdmin gets full access (shouldn't reach here, but safety check)
+  if (roles.includes("SuperAdmin")) {
+    return null;
+  }
   
-
-  return mapping[role] ?? null;
+  // Ignore generic/system roles
+  const systemRoles = ["Guest", "User"];
+  
+  // For partners, use their first non-system role as partnerId
+  // e.g., "highwycombe-electrician", "manchester-builder", etc.
+  const partnerRole = roles.find(role => !systemRoles.includes(role));
+  
+  return partnerRole || null;
 }
 
