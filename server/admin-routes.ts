@@ -434,24 +434,48 @@ router.put("/incidents/:id/approval", async (req, res) => {
       return res.status(400).json({ error: "Invalid status" });
     }
 
-    // Get the user's roles to determine verifiedBy
     const roles = req.user?.roles || [];
     const partnerRole = roles.find(r => !["SuperAdmin", "Guest", "User"].includes(r));
-    
-    // Prepare verification info
     const verifiedBy = (status === "approved" && partnerRole) ? partnerRole : null;
 
-    // Update via storage (which uses Drizzle)
     const { db } = await import("./db");
     const { incidents } = await import("@shared/schema");
     const { eq } = await import("drizzle-orm");
 
-    // Update both approval status and verifiedBy
+    // ✅ NEW: Get incident to check for media files
+    const [incident] = await db.select().from(incidents).where(eq(incidents.id, id));
+    
+    if (!incident) {
+      return res.status(404).json({ error: "Incident not found" });
+    }
+
+    // ✅ NEW: If approving and has media files, move them from pending to public
+    if (status === "approved" && incident.mediaFiles && incident.mediaFiles.length > 0) {
+      const pendingContainer = blobService.getContainerClient(PENDING_CONTAINER);
+      const publicContainer = blobService.getContainerClient(PUBLIC_CONTAINER);
+      await publicContainer.createIfNotExists();
+
+      for (const file of incident.mediaFiles) {
+        const filename = file.split("/").pop()?.split("?")[0] || file;
+        
+        const sourceBlob = pendingContainer.getBlobClient(filename);
+        const targetBlob = publicContainer.getBlockBlobClient(filename);
+        
+        if (await sourceBlob.exists()) {
+          console.log(`🔄 Copying ${filename} from pending to public`);
+          await targetBlob.beginCopyFromURL(sourceBlob.url);
+          await sourceBlob.delete();
+          console.log(`✅ Moved ${filename} to public`);
+        }
+      }
+    }
+
+    // Update database
     await db
       .update(incidents)
       .set({
         isApproved: status,
-        ...(verifiedBy && { verifiedBy }), // Only add if verifiedBy exists
+        ...(verifiedBy && { verifiedBy }),
       })
       .where(eq(incidents.id, id));
 

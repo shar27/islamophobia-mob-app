@@ -179,9 +179,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   try {
     const incidents = await storage.getApprovedIncidents();
 
-    const STORAGE_ACCOUNT = process.env.STORAGE_ACCOUNT!;
-    const PUBLIC_CONTAINER = process.env.PUBLIC_CONTAINER!;
-    const PUBLIC_SAS_TOKEN = process.env.PUBLIC_SAS_TOKEN!;
+    const STORAGE_ACCOUNT = process.env.AZURE_STORAGE_ACCOUNT;
+    const PUBLIC_CONTAINER = process.env.PUBLIC_CONTAINER || "public-incidents";
+    const PUBLIC_SAS_TOKEN = process.env.AZURE_PUBLISHED_SAS_TOKEN;
 
     const enriched = incidents.map((row: any) => {
       const mediaFiles = Array.isArray(row.mediaFiles) ? row.mediaFiles : [];
@@ -200,18 +200,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.status(500).json({ message: "Failed to fetch incidents" });
   }
 });
-
-
-  // All incidents (admin)
-  // app.get("/api/incidents/all", async (req: Request, res: Response) => {
-  //   try {
-  //     const incidents = await storage.getAllIncidents();
-  //     res.json(incidents);
-  //   } catch (error) {
-  //     console.error("Error fetching all incidents:", error);
-  //     res.status(500).json({ message: "Failed to fetch all incidents" });
-  //   }
-  // });
 
   // Approve
   app.post("/api/incidents/:id/approve", async (req: Request, res: Response) => {
