@@ -42,7 +42,7 @@ export const incidents = pgTable("incidents", {
   isApproved: text("is_approved").default("pending").notNull(),
   sourceUrl: varchar("source_url", { length: 500 }),
   partnerId: varchar("partner_id", { length: 100 }),
-
+  verifiedBy: varchar("verified_by", { length: 100 }),
 });
 
 export const insertIncidentSchema = createInsertSchema(incidents)
@@ -87,7 +87,7 @@ export const insertIncidentSchema = createInsertSchema(incidents)
     mediaFiles: z.array(z.string()).optional().default([]),
     sourceUrl: z.string().optional().nullable(),
 partnerId: z.string().optional().nullable(),
-
+verifiedBy: z.string().optional().nullable(),
   })
   .refine(
     (data) => {

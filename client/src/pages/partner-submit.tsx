@@ -14,11 +14,14 @@ import { useMutation } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertIncidentSchema, type InsertIncident } from "@shared/schema";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 
 export default function PartnerSubmitPage() {
   const { partnerName } = useParams();
   const referrer = new URLSearchParams(window.location.search).get("ref") || "";
   const { toast } = useToast();
+    const [isSubmitted, setIsSubmitted] = useState(false);
+  
 // if (!partnerName) {
 //     return (
 //       <div className="max-w-2xl mx-auto p-6">
@@ -90,39 +93,98 @@ export default function PartnerSubmitPage() {
     );
   };
 
-  const submitIncidentMutation = useMutation({
-    mutationFn: async (payload: any) => {
-      const res = await fetch("/api/incidents", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) throw new Error("Failed to submit");
-      return res.json();
-    },
-    onSuccess: (data) => {
-      toast({
-        title: "Incident Submitted",
-        description: "Your report has been received and will be reviewed shortly.",
-      });
-      form.reset();
-    },
-    onError: (err: any) => {
-      toast({
-        title: "Submission Failed",
-        description: err.message || "Please try again later.",
-        variant: "destructive",
-      });
-    },
-  });
+  const geocodeLocation = async (location: string) => {
+  const res = await fetch(`/api/geocode?query=${encodeURIComponent(location)}`);
+  if (!res.ok) throw new Error("Geocode failed");
+  const data = await res.json();
+  if (data.results && data.results.length > 0) {
+    return {
+      latitude: parseFloat(data.results[0].lat),
+      longitude: parseFloat(data.results[0].lon),
+    };
+  }
+  return { latitude: null, longitude: null };
+};
 
-  const onSubmit = (data: any) => {
-    submitIncidentMutation.mutate({
-      ...data,
-      partnerId: partnerName,
+
+  // const submitIncidentMutation = useMutation({
+  //   mutationFn: async (payload: any) => {
+  //     const res = await fetch("/api/incidents", {
+  //       method: "POST",
+  //       headers: { "Content-Type": "application/json" },
+  //       body: JSON.stringify(payload),
+  //     });
+  //     if (!res.ok) throw new Error("Failed to submit");
+  //     return res.json();
+  //   },
+  //   onSuccess: (data) => {
+  //     toast({
+  //       title: "Incident Submitted",
+  //       description: "Your report has been received and will be reviewed shortly.",
+  //     });
+  //     form.reset();
+  //   },
+  //   onError: (err: any) => {
+  //     toast({
+  //       title: "Submission Failed",
+  //       description: err.message || "Please try again later.",
+  //       variant: "destructive",
+  //     });
+  //   },
+  // });
+
+    const submitIncidentMutation = useMutation({
+      mutationFn: async (data: InsertIncident) => {
+        console.log("[DEBUG] Validation errors:", form.formState.errors);
+  
+  
+        const coordinates = await geocodeLocation(data.location);
+        const formData = {
+          ...data,
+          incidentTime: "Unknown",
+          mediaFiles: uploadedFiles,
+          latitude: coordinates.latitude,
+          longitude: coordinates.longitude,
+            partnerId: partnerName,
       sourceUrl: referrer,
+        };
+        const response = await apiRequest("POST", "/api/incidents", formData);
+        console.log(response);
+        return response;
+  
+  
+      },
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: ["/api/incidents"] });
+        setIsSubmitted(true);
+  
+        toast({
+          title: "✓ Report Submitted Successfully",
+          description:
+            "Your video evidence has been submitted for review and will be published once approved.",
+          duration: 6000,
+        });
+      },
+      onError: (error: any) => {
+        console.error("[DEBUG] Submission error:", error);
+        toast({
+          title: "Submission Failed",
+          description:
+            error?.response?.data?.message ||
+            error?.message ||
+            "Unknown error occurred. Check console logs.",
+          variant: "destructive",
+          duration: 5000,
+        });
+      },
+  
     });
-  };
+
+ const onSubmit = (data: InsertIncident) => {
+  submitIncidentMutation.mutate(data);
+  console.log("[DEBUG] Form data before submit:", data);
+};
+
 
   return (
     

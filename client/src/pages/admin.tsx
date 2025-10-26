@@ -26,17 +26,32 @@ export default function AdminPage() {
   const [error, setError] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [authState, setAuthState] = useState<{ isAuthenticated: boolean; user?: any } | null>(null);
+  const STORAGE_ACCOUNT = "islamophobiarecordings";
+  const PENDING_CONTAINER = "pending-incidents";
+  const PENDING_SAS_TOKEN = import.meta.env.VITE_AZURE_PENDING_SAS_TOKEN || "";
 
+  const buildMediaUrl = (filename: string) => {
+    if (filename.startsWith('http')) {
+      return filename;
+    }
+    return `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PENDING_CONTAINER}/${encodeURIComponent(filename)}?${PENDING_SAS_TOKEN}`;
+  };
+
+  const isVideo = (filename: string) => {
+    return /\.(mp4|webm|mov|avi|mkv)$/i.test(filename);
+  };
+
+  const isImage = (filename: string) => {
+    return /\.(jpg|jpeg|png|gif|webp)$/i.test(filename);
+  };
   useEffect(() => {
-  fetch("/api/auth/me", { credentials: "include" })
-    .then(res => res.json())
+    fetch("/api/auth/me", { credentials: "include" })
+      .then(res => res.json())
 
-    .then(data => setAuthState(data))
-    .catch(() => setAuthState({ isAuthenticated: false }));
-}, []);
+      .then(data => setAuthState(data))
+      .catch(() => setAuthState({ isAuthenticated: false }));
+  }, []);
 
-
-  // --- Check Azure blob on component mount
 
   // --- Incidents (all) for the admin tabs
   const { data: allIncidents = [], isLoading } = useQuery({
@@ -61,6 +76,33 @@ export default function AdminPage() {
     enabled: authState?.isAuthenticated === true,
   });
 
+
+  // --- Enhance pending incidents with blob URLs from pendingMedia ---
+  const blobMap: Record<string, string> = Object.fromEntries(
+    (pendingMedia || [])
+      .filter((b: any) => b?.name && b?.url)
+      .map((b: any) => [b.name, b.url])
+  );
+
+  // Create enriched pending incidents array
+  const pendingIncidentsWithUrls = (allIncidents as any[])
+    .filter(
+      (incident: any) =>
+        incident.isApproved === "pending" ||
+        incident.is_approved === "pending"
+    )
+    .map((incident: any) => {
+      const mediaFiles = Array.isArray(incident.mediaFiles)
+        ? incident.mediaFiles
+        : [];
+      const mediaUrls = mediaFiles
+        .map((name: string) => blobMap[name] || null)
+        .filter((url: string | null): url is string => !!url);
+
+      return { ...incident, mediaUrls };
+    });
+
+
   // --- Public media blobs (Azure "public" container)
   const {
     data: publicMedia = [],
@@ -76,23 +118,12 @@ export default function AdminPage() {
     enabled: authState?.isAuthenticated === true,
   });
 
- // --- Role-based access control ---
-const roles = authState?.user?.roles || [];
-const isSuperAdmin = roles.includes("SuperAdmin");
+  // --- Role-based access control ---
+  const roles = authState?.user?.roles || [];
+  const isSuperAdmin = roles.includes("SuperAdmin");
 
-useEffect(() => {
-  const incidents = allIncidents as any[];
-  if (incidents && incidents.length > 0) {
-    console.log("🔍 All incidents received:", incidents);
-    console.log("📊 Total count:", incidents.length);
-    incidents.forEach((inc: any) => {
-      console.log(`  - ${inc.id}: ${inc.title} [${inc.isApproved || inc.is_approved}] partnerId: ${inc.partnerId || inc.partner_id}`);
-    });
-  } else {
-    console.log("⚠️ No incidents returned from backend");
-  }
-}, [allIncidents]);
   // -------------- Unified Approve Flow --------------
+
 
   // Guards to detect what is being approved
   function isPendingMedia(item: any): item is { name: string; url: string } {
@@ -289,13 +320,13 @@ useEffect(() => {
     }
   }
 
-if (authState === null) {
-  return (
-    <div className="min-h-screen flex items-center justify-center">
-      <p>Loading...</p>
-    </div>
-  );
-}
+  if (authState === null) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <p>Loading...</p>
+      </div>
+    );
+  }
 
 
 
@@ -338,7 +369,7 @@ if (authState === null) {
       </div>
     );
   }
- 
+
 
 
 
@@ -486,23 +517,39 @@ if (authState === null) {
             </div>
           )}
         </div>
-        {incident.mediaFiles && incident.mediaFiles.length > 0 && (
-          <div className="border-t pt-3">
-            <p className="text-sm font-medium text-gray-700 mb-2">Media Files:</p>
-            <div className="flex flex-col gap-2">
-              {incident.mediaFiles.map((file: string, index: number) => {
-                const blobName = file.split("/").pop() || "";
-                return (
-                  <div key={index} className="flex items-center justify-between bg-gray-50 rounded px-2 py-1">
-                    <Badge variant="outline" className="text-xs">
-                      {blobName}
-                    </Badge>
-                  </div>
-                );
-              })}
-            </div>
+       {incident.mediaFiles && incident.mediaFiles.length > 0 && (
+  <div className="border-t pt-3">
+    <p className="text-sm font-medium text-gray-700 mb-2">Media Files:</p>
+    <div className="grid grid-cols-1 gap-3">
+      {incident.mediaFiles.map((file: string, index: number) => {
+        console.log("🎥 File URL:", file); // ADD THIS LINE
+        const filename = file.split("/").pop()?.split("?")[0] || file;
+
+        return (
+          <div key={index} className="border rounded-lg p-3 bg-gray-50">
+            {isVideo(filename) ? (
+              <div className="mb-2">
+                <video src={file} controls className="w-full rounded" preload="metadata">
+                  Your browser does not support the video tag.
+                </video>
+              </div>
+            ) : isImage(filename) ? (
+              <div className="mb-2">
+                <img src={file} alt={filename} className="w-full rounded" />
+              </div>
+            ) : (
+              <div className="p-4 text-center text-gray-500 bg-gray-100 rounded">
+                Unsupported file type
+              </div>
+            )}
+
+            <Badge variant="outline" className="text-xs">{filename}</Badge>
           </div>
-        )}
+        );
+      })}
+    </div>
+  </div>
+)}
 
       </CardContent>
     </Card>
@@ -521,19 +568,19 @@ if (authState === null) {
               <Button
                 variant="outline"
                 onClick={() => {
-                fetch("/api/auth/logout", { method: "POST", credentials: "include" })
-    .then(res => res.json())
-    .then(data => {
-      if (data.logoutUrl) {
-        window.location.href = data.logoutUrl; // go to Azure logout endpoint
-      } else {
-        window.location.href = "/"; // fallback to home
-      }
-    })
-    .catch(err => {
-      console.error("Logout failed", err);
-      window.location.href = "/";
-    });
+                  fetch("/api/auth/logout", { method: "POST", credentials: "include" })
+                    .then(res => res.json())
+                    .then(data => {
+                      if (data.logoutUrl) {
+                        window.location.href = data.logoutUrl; // go to Azure logout endpoint
+                      } else {
+                        window.location.href = "/"; // fallback to home
+                      }
+                    })
+                    .catch(err => {
+                      console.error("Logout failed", err);
+                      window.location.href = "/";
+                    });
                 }}
               >
                 Logout
@@ -554,7 +601,7 @@ if (authState === null) {
         ) : (
           <Tabs defaultValue="pending" className="w-full">
             <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger  value="pending"><Clock className="h-4 w-4" /> Pending ({pendingIncidents.length})</TabsTrigger>
+              <TabsTrigger value="pending"><Clock className="h-4 w-4" /> Pending ({pendingIncidents.length})</TabsTrigger>
               <TabsTrigger disabled={!isSuperAdmin} value="approved"><CheckCircle className="h-4 w-4" /> Approved ({approvedIncidents.length})</TabsTrigger>
               <TabsTrigger disabled={!isSuperAdmin} value="rejected"><XCircle className="h-4 w-4" /> Rejected ({rejectedIncidents.length})</TabsTrigger>
             </TabsList>
@@ -574,9 +621,11 @@ if (authState === null) {
                       These incidents need review before appearing on the public map.
                     </p>
                   </div>
-                  {pendingIncidents.map((incident) => (
+                  {pendingIncidentsWithUrls.map((incident) => (
                     <IncidentCard key={incident.id} incident={incident} />
                   ))}
+
+
                 </div>
               )}
 

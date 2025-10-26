@@ -79,18 +79,39 @@ router.get("/incidents/all", requireAuth, async (req: Request, res: Response) =>
     const { db } = await import("./db");
     const roles = req.user?.roles || [];
 
+    let allIncidents;
     if (roles.includes("SuperAdmin")) {
-      const all = await db.select().from(incidents);
-      return res.json(all);
+      allIncidents = await db.select().from(incidents);
+    } else {
+      const partnerId = partnerIdFromRoles(roles);
+      if (partnerId) {
+        allIncidents = await db.select().from(incidents).where(eq(incidents.partnerId, partnerId));
+      } else {
+        return res.status(403).json({ message: "Access denied" });
+      }
     }
 
-    const partnerId = partnerIdFromRoles(roles);
-    if (partnerId) {
-      const rows = await db.select().from(incidents).where(eq(incidents.partnerId, partnerId));
-      return res.json(rows);
+   // ✅ Transform mediaFiles to include full URLs with SAS tokens (same as /media/pending)
+// ✅ Transform mediaFiles to include full URLs with SAS tokens (same as /media/pending)
+const incidentsWithUrls = allIncidents.map((incident: any) => ({
+  ...incident,
+  mediaFiles: incident.mediaFiles?.map((file: string) => {
+    // Check if URL already has SAS token
+    if (file.includes('?')) return file; // Already has query params (SAS token)
+    
+    // Extract filename if it's a full URL without SAS token
+    let filename = file;
+    if (file.startsWith('http')) {
+      // Extract just the filename from the URL
+      filename = file.split('/').pop()?.split('?')[0] || file;
     }
+    
+    // Build full URL with SAS token
+    return `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PENDING_CONTAINER}/${encodeURIComponent(filename)}?${PENDING_SAS_TOKEN}`;
+  })
+}));
 
-    res.status(403).json({ message: "Access denied" });
+    return res.json(incidentsWithUrls);
   } catch (err) {
     console.error("❌ Failed to fetch incidents:", err);
     res.status(500).json({ error: "Failed to fetch incidents" });
@@ -101,13 +122,54 @@ router.get("/incidents/all", requireAuth, async (req: Request, res: Response) =>
 router.get("/pending-incidents", async (_req, res) => {
   try {
     const { storage } = await import("./storage");
+    const { STORAGE_ACCOUNT, PENDING_CONTAINER, PENDING_SAS_TOKEN } = process.env;
+
     const all = await storage.getAllIncidents();
-    res.json(all.filter((i: any) => i.isApproved === "pending"));
+    const pending = all.filter((i: any) => i.isApproved === "pending");
+
+    const enriched = pending.map((incident: any) => {
+      const mediaFiles: string[] = Array.isArray(incident.mediaFiles)
+        ? incident.mediaFiles.filter(Boolean)
+        : [];
+
+      const blobs = mediaFiles.map((file: string) => {
+        const filename = (file || "").split("/").pop() || file;
+        const url = `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PENDING_CONTAINER}/${encodeURIComponent(
+          filename
+        )}?${PENDING_SAS_TOKEN}`;
+
+        return {
+          name: filename,
+          url,
+          title: incident.title,
+          location: incident.location,
+          incidentDate: incident.incidentDate,
+          incidentTime: incident.incidentTime,
+          incidentType: incident.incidentType,
+          severity: incident.severity,
+          createdAt: incident.createdAt,
+        };
+      });
+
+      // ✅ Always return consistent structure
+      return {
+        ...incident,
+        blobs, // safe, may be []
+      };
+    });
+
+    // Flatten only blob data for admin UI
+    const blobs = enriched.flatMap((i: any) => i.blobs || []);
+
+    res.json({ blobs });
   } catch (err) {
     console.error("❌ Failed to fetch pending incidents:", err);
-    res.status(500).json({ error: "Failed to fetch pending incidents" });
+    res
+      .status(500)
+      .json({ error: "Failed to fetch pending incidents with media files" });
   }
 });
+
 
 /** ==== PENDING MEDIA (BACKED BY media_incidents) ==== */
 router.get("/media/pending", async (_req, res) => {
@@ -363,7 +425,6 @@ router.get("/media/public/:blobName/check", async (req, res) => {
 });
 
 
-/** ==== LEGACY APPROVAL (for non-media incidents) ==== */
 router.put("/incidents/:id/approval", async (req, res) => {
   try {
     const { id } = req.params as { id: string };
@@ -373,14 +434,35 @@ router.put("/incidents/:id/approval", async (req, res) => {
       return res.status(400).json({ error: "Invalid status" });
     }
 
-    const { storage } = await import("./storage");
-    await storage.updateIncidentApproval(id, status);
+    // Get the user's roles to determine verifiedBy
+    const roles = req.user?.roles || [];
+    const partnerRole = roles.find(r => !["SuperAdmin", "Guest", "User"].includes(r));
+    
+    // Prepare verification info
+    const verifiedBy = (status === "approved" && partnerRole) ? partnerRole : null;
+
+    // Update via storage (which uses Drizzle)
+    const { db } = await import("./db");
+    const { incidents } = await import("@shared/schema");
+    const { eq } = await import("drizzle-orm");
+
+    // Update both approval status and verifiedBy
+    await db
+      .update(incidents)
+      .set({
+        isApproved: status,
+        ...(verifiedBy && { verifiedBy }), // Only add if verifiedBy exists
+      })
+      .where(eq(incidents.id, id));
+
+    console.log(`✅ Incident ${id} ${status} by ${partnerRole || 'SuperAdmin'}`);
 
     res.json({
       success: true,
       message: `Incident ${status} successfully`,
       incidentId: id,
       status,
+      verifiedBy,
     });
   } catch (err) {
     console.error("❌ Error updating incident approval:", err);
