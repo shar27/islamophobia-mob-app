@@ -9,7 +9,9 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { MapPin } from "lucide-react";
-import { MediaUpload } from "@/components/MediaUpload";
+import { SimpleMediaUploader } from "./SimpleMediaUploader";
+import { ObjectUploader } from "./ObjectUploader";
+
 
 interface ReportModalProps {
   isOpen: boolean;
@@ -23,6 +25,8 @@ interface ReportModalProps {
   userLocation?: string;
   submitIncidentMutation: any;
   setIsReportModalOpen: (val: boolean) => void;
+  uploadedBlobNames: string[];
+  setUploadedBlobNames: (names: string[]) => void;
 }
 
 export const ReportModal = React.memo(function ReportModal({
@@ -36,7 +40,9 @@ export const ReportModal = React.memo(function ReportModal({
   setUploadedFiles,
   userLocation,
   submitIncidentMutation,
-  setIsReportModalOpen
+  setIsReportModalOpen,
+  uploadedBlobNames,
+  setUploadedBlobNames,
 }: ReportModalProps) {
   const [locationQuery, setLocationQuery] = React.useState("");
   const [suggestions, setSuggestions] = React.useState<string[]>([]);
@@ -72,7 +78,7 @@ export const ReportModal = React.memo(function ReportModal({
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
 
           {/* Content Guidelines */}
-          
+
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
             <h3 className="text-sm font-medium text-blue-900 mb-2">
               Content Guidelines
@@ -84,7 +90,7 @@ export const ReportModal = React.memo(function ReportModal({
               <li>• Reports are reviewed before publication</li>
             </ul>
           </div>
-         
+
 
           {/* Title — ✅ Enabled */}
           <FormField
@@ -252,9 +258,43 @@ export const ReportModal = React.memo(function ReportModal({
               </FormItem>
             )}
           />
+          {/* Media Upload Section */}
+          <div className="space-y-3 mt-4">
+            <label className="block text-sm font-medium text-gray-700">
+              Attach Media (Optional)
+            </label>
+            <p className="text-xs text-gray-500">
+              You can upload photos or videos as supporting evidence. These files will be securely stored for review.
+            </p>
+
+            <SimpleMediaUploader
+              uploadedFiles={uploadedFiles}
+              onFilesChange={(newFiles) => {
+                setUploadedFiles(newFiles);
+                form.setValue("mediaFiles", newFiles);
+              }}
+            />
+
+            {uploadedFiles.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-2">
+                {uploadedFiles.map((url, idx) => (
+                  <div key={idx} className="relative text-xs text-gray-600">
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline text-blue-600"
+                    >
+                      {url.split("/").pop()}
+                    </a>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
 
-        {/* Contact Email — ✅ Enabled */}
+          {/* Contact Email — ✅ Enabled */}
           <FormField
             control={form.control}
             name="contactEmail"
@@ -305,7 +345,7 @@ export const ReportModal = React.memo(function ReportModal({
 
 
           {/* Disclaimer */}
-          
+
           <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
             <p className="text-xs text-gray-600">
               By submitting this report, you confirm the information is accurate to the best of your knowledge.
@@ -313,7 +353,7 @@ export const ReportModal = React.memo(function ReportModal({
               This platform is for documentation purposes and does not replace official reporting to authorities.
             </p>
           </div>
-         
+
 
           {/* Form Actions */}
           <div className="flex space-x-3 pt-4">

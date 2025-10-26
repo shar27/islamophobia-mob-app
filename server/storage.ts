@@ -26,7 +26,9 @@ export interface IStorage {
   searchIncidentsByLocation(query: string): Promise<Incident[]>;
 }
 
-/** Normalize mediaFiles to a clean string[] for JSONB storage. */
+/** Normalize mediaFiles to a clean string[] for JSONB storage. 
+ * ✅ Extract just filenames from URLs to avoid storing full URLs without SAS tokens
+ */
 function normalizeMediaFiles(input: unknown): string[] | null {
   if (input == null) return null;
 
@@ -34,6 +36,13 @@ function normalizeMediaFiles(input: unknown): string[] | null {
     const arr = input
       .map((v) => (typeof v === "string" ? v : String(v)))
       .map((s) => s.trim())
+      .map((s) => {
+        // ✅ If it's a full URL, extract just the filename
+        if (s.startsWith('http')) {
+          return s.split('/').pop()?.split('?')[0] || s;
+        }
+        return s;
+      })
       .filter((s) => s.length > 0);
     return arr.length ? arr : null;
   }
@@ -41,6 +50,12 @@ function normalizeMediaFiles(input: unknown): string[] | null {
   if (typeof input === "string") {
     const s = input.trim();
     if (!s) return null;
+
+    // ✅ If it's a full URL, extract just the filename
+    if (s.startsWith('http')) {
+      const filename = s.split('/').pop()?.split('?')[0];
+      return filename ? [filename] : null;
+    }
 
     if (s.startsWith("{") && s.endsWith("}")) {
       const inner = s.slice(1, -1).trim();
@@ -54,11 +69,23 @@ function normalizeMediaFiles(input: unknown): string[] | null {
           const arr = parsed
             .map((v: unknown) => (typeof v === "string" ? v : String(v)))
             .map((x: string) => x.trim())
+            .map((x: string) => {
+              // ✅ Extract filename from URL
+              if (x.startsWith('http')) {
+                return x.split('/').pop()?.split('?')[0] || x;
+              }
+              return x;
+            })
             .filter((x: string) => x.length > 0);
           return arr.length ? arr : null;
         }
         if (typeof parsed === "string") {
           const one = parsed.trim();
+          // ✅ Extract filename from URL
+          if (one.startsWith('http')) {
+            const filename = one.split('/').pop()?.split('?')[0];
+            return filename ? [filename] : null;
+          }
           return one ? [one] : null;
         }
       } catch {

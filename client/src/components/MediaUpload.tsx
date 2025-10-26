@@ -5,7 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { RecordingForm, type RecordingFormValues } from "@/components/RecordingForm";
 
-export function MediaUpload() {
+interface MediaUploadProps {
+  uploadedFiles: string[];
+  onFilesChange: (newFiles: string[]) => void;
+}
+
+export function MediaUpload({ uploadedFiles, onFilesChange }: MediaUploadProps) {
   const [showCamera, setShowCamera] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [isRecording, setIsRecording] = useState(false);

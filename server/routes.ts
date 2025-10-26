@@ -176,14 +176,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Public incidents (approved)
   // ---------------------------
   app.get("/api/incidents", async (req: Request, res: Response) => {
-    try {
-      const incidents = await storage.getApprovedIncidents();
-      res.json(incidents);
-    } catch (error) {
-      console.error("Error fetching incidents:", error);
-      res.status(500).json({ message: "Failed to fetch incidents" });
-    }
-  });
+  try {
+    const incidents = await storage.getApprovedIncidents();
+
+    const STORAGE_ACCOUNT = process.env.STORAGE_ACCOUNT!;
+    const PUBLIC_CONTAINER = process.env.PUBLIC_CONTAINER!;
+    const PUBLIC_SAS_TOKEN = process.env.PUBLIC_SAS_TOKEN!;
+
+    const enriched = incidents.map((row: any) => {
+      const mediaFiles = Array.isArray(row.mediaFiles) ? row.mediaFiles : [];
+      const mediaUrls = mediaFiles.map((file: string) => {
+        const filename = (file || "").split("/").pop() || file;
+        return `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PUBLIC_CONTAINER}/${encodeURIComponent(
+          filename
+        )}?${PUBLIC_SAS_TOKEN}`;
+      });
+      return { ...row, mediaUrls };
+    });
+
+    res.json(enriched);
+  } catch (error) {
+    console.error("Error fetching incidents:", error);
+    res.status(500).json({ message: "Failed to fetch incidents" });
+  }
+});
+
 
   // All incidents (admin)
   // app.get("/api/incidents/all", async (req: Request, res: Response) => {
