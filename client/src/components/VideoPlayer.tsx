@@ -111,7 +111,6 @@ export function VideoPlayer({
     >
       <video
         ref={handleVideoRef}
-        src={src}
         poster={poster}
         className="w-full h-full object-contain"
         autoPlay={autoPlay}
@@ -119,7 +118,13 @@ export function VideoPlayer({
         loop={loop}
         playsInline
         data-testid="video-element"
-      />
+        crossOrigin="anonymous"
+      >
+        <source src={src} type="video/mp4" />
+        <source src={src} type="video/webm" />
+        <source src={src} type="video/quicktime" />
+        Your browser does not support the video tag.
+      </video>
       
       {isLoading && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/50">
