@@ -54,10 +54,23 @@ export default function AdminPage() {
 
 
   // --- Incidents (all) for the admin tabs
+  // const { data: allIncidents = [], isLoading } = useQuery({
+  //   queryKey: ["/api/admin/incidents/all"],
+  //   enabled: authState?.isAuthenticated === true,
+  // });
   const { data: allIncidents = [], isLoading } = useQuery({
-    queryKey: ["/api/admin/incidents/all"],
-    enabled: authState?.isAuthenticated === true,
-  });
+  queryKey: ["/api/admin/incidents/all", authState?.user?.roles?.[0]],
+  queryFn: async () => {
+    const role = authState?.user?.roles?.[0];
+    const res = await fetch(`/api/admin/incidents/all?role=${role}`, {
+      credentials: "include",
+    });
+    if (!res.ok) throw new Error("Failed to fetch incidents");
+    return await res.json();
+  },
+  enabled: authState?.isAuthenticated === true,
+});
+
 
   // --- Pending media blobs (Azure "pending" container)
   const {

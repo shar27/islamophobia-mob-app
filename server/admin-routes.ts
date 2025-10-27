@@ -5,7 +5,7 @@ import {
   BlobServiceClient,
   StorageSharedKeyCredential,
 } from "@azure/storage-blob";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { incidents } from "@shared/schema";
 import { partnerIdFromRoles } from "@/lib/utils";
 
@@ -73,47 +73,149 @@ const blobService = new BlobServiceClient(
   credential
 );
 
-
 router.get("/incidents/all", requireAuth, async (req: Request, res: Response) => {
   try {
     const { db } = await import("./db");
+    const { incidents, partners } = await import("@shared/schema");
+    const { eq } = await import("drizzle-orm");
+    
     const roles = req.user?.roles || [];
+    
+    console.log("🔍 GET /api/admin/incidents/all");
+    console.log("👤 User:", req.user?.email);
+    console.log("🎭 Roles:", roles);
 
     let allIncidents;
+    
     if (roles.includes("SuperAdmin")) {
+      console.log("✅ SuperAdmin access - fetching ALL incidents");
       allIncidents = await db.select().from(incidents);
-    } else {
-      const partnerId = partnerIdFromRoles(roles);
-      if (partnerId) {
-        allIncidents = await db.select().from(incidents).where(eq(incidents.partnerId, partnerId));
-      } else {
-        return res.status(403).json({ message: "Access denied" });
+      console.log(`📊 Found ${allIncidents.length} total incidents`);
+    } else if (roles.includes("partner")) {
+      console.log("🔑 Partner access - looking up user");
+      
+      const userEmail = req.user?.email?.toLowerCase() || '';
+      const emailDomain = userEmail.split('@')[1] || '';
+      
+      console.log("📧 User email:", userEmail);
+      console.log("📧 Email domain:", emailDomain);
+      
+      if (!userEmail) {
+        return res.status(403).json({ 
+          message: "Access denied: Invalid email"
+        });
       }
+
+      // Get all partners
+      const allPartners = await db.select().from(partners);
+      console.log(`📋 Total partners in DB: ${allPartners.length}`);
+      
+      let matchingPartner = null;
+
+      // STEP 1: Try exact email match first (handles personal emails)
+      matchingPartner = allPartners.find(p => 
+        p.entraIdEmail?.toLowerCase() === userEmail
+      );
+
+      if (matchingPartner) {
+        console.log("✅ Found by EXACT email match:", matchingPartner.id);
+      } else {
+        // STEP 2: Fall back to domain matching (for work emails)
+        console.log("🔍 Exact email not found, trying domain matching...");
+        
+        matchingPartner = allPartners.find(p => {
+          const partnerDomain = p.domain
+            .toLowerCase()
+            .replace(/^https?:\/\//, '')
+            .replace(/^www\./, '')
+            .replace(/\/$/, '');
+          
+          const normalizeForMatch = (str: string) => {
+            const parts = str.split('.');
+            if (parts.length < 2) return str.replace(/[^a-z0-9]/g, '');
+            const tld = parts.pop();
+            const domain = parts.join('').replace(/[^a-z0-9]/g, '');
+            return `${domain}.${tld}`;
+          };
+          
+          const normalizedPartnerDomain = normalizeForMatch(partnerDomain);
+          const normalizedEmailDomain = normalizeForMatch(emailDomain);
+          
+          console.log(`  Checking "${p.id}": ${normalizedPartnerDomain} vs ${normalizedEmailDomain}`);
+          
+          return partnerDomain === emailDomain || 
+                 normalizedPartnerDomain === normalizedEmailDomain;
+        });
+
+        if (matchingPartner) {
+          console.log("✅ Found by DOMAIN match:", matchingPartner.id);
+        }
+      }
+
+      if (!matchingPartner) {
+        console.log("❌ No partner found for email:", userEmail);
+        console.log("💡 Available partners:");
+        allPartners.forEach(p => console.log(`  - ${p.id}: email=${p.entraIdEmail}, domain=${p.domain}`));
+        
+        return res.status(403).json({ 
+          message: `Access denied: No partner found for ${userEmail}. Please contact administrator.`
+        });
+      }
+
+      console.log("✅ Partner matched:", {
+        id: matchingPartner.id,
+        name: matchingPartner.name,
+        domain: matchingPartner.domain,
+        isActive: matchingPartner.isActive
+      });
+
+      if (!matchingPartner.isActive) {
+        console.log("❌ Partner account is inactive");
+        return res.status(403).json({ 
+          message: "Access denied: Partner account is inactive"
+        });
+      }
+
+      // Filter incidents by partnerId
+      console.log(`🔍 Querying incidents where partnerId = "${matchingPartner.id}"`);
+      allIncidents = await db
+        .select()
+        .from(incidents)
+        .where(eq(incidents.partnerId, matchingPartner.id));
+      
+      console.log(`📊 Found ${allIncidents.length} incidents for partner: ${matchingPartner.id}`);
+      
+      if (allIncidents.length === 0) {
+        console.log("⚠️ No incidents found for this partner");
+        const sampleAll = await db.select().from(incidents).limit(5);
+        console.log("📋 Sample of ALL incidents in DB:");
+        sampleAll.forEach(i => console.log(`  - ${i.id}: partnerId="${i.partnerId}"`));
+      }
+    } else {
+      console.log("❌ No valid role found. Roles:", roles);
+      return res.status(403).json({ 
+        message: "Access denied: No valid role assigned"
+      });
     }
 
-   // ✅ Transform mediaFiles to include full URLs with SAS tokens (same as /media/pending)
-// ✅ Transform mediaFiles to include full URLs with SAS tokens (same as /media/pending)
-const incidentsWithUrls = allIncidents.map((incident: any) => ({
-  ...incident,
-  mediaFiles: incident.mediaFiles?.map((file: string) => {
-    // Check if URL already has SAS token
-    if (file.includes('?')) return file; // Already has query params (SAS token)
-    
-    // Extract filename if it's a full URL without SAS token
-    let filename = file;
-    if (file.startsWith('http')) {
-      // Extract just the filename from the URL
-      filename = file.split('/').pop()?.split('?')[0] || file;
-    }
-    
-    // Build full URL with SAS token
-    return `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PENDING_CONTAINER}/${encodeURIComponent(filename)}?${PENDING_SAS_TOKEN}`;
-  })
-}));
+    // Transform mediaFiles to include full URLs with SAS tokens
+    const incidentsWithUrls = allIncidents.map((incident: any) => ({
+      ...incident,
+      mediaFiles: incident.mediaFiles?.map((file: string) => {
+        if (file.includes('?')) return file;
+        let filename = file;
+        if (file.startsWith('http')) {
+          filename = file.split('/').pop()?.split('?')[0] || file;
+        }
+        return `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PENDING_CONTAINER}/${encodeURIComponent(filename)}?${PENDING_SAS_TOKEN}`;
+      })
+    }));
 
+    console.log(`✅ Returning ${incidentsWithUrls.length} incidents to client`);
     return res.json(incidentsWithUrls);
+    
   } catch (err) {
-    console.error("❌ Failed to fetch incidents:", err);
+    console.error("❌ Error in /api/admin/incidents/all:", err);
     res.status(500).json({ error: "Failed to fetch incidents" });
   }
 });

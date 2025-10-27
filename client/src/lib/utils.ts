@@ -12,7 +12,7 @@ export function partnerIdFromRoles(roles: string[]): string | null {
   }
   
   // Ignore generic/system roles
-  const systemRoles = ["Guest", "User"];
+  const systemRoles = ["Guest", "User", "partner", "SuperAdmin"];
   
   // For partners, use their first non-system role as partnerId
   // e.g., "highwycombe-electrician", "manchester-builder", etc.
