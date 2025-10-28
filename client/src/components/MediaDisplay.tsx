@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { VideoPlayer } from './VideoPlayer';
-import { Dialog, DialogContent, DialogTrigger } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTrigger, DialogTitle } from '@/components/ui/dialog'; import { Button } from '@/components/ui/button';
 import { Play, Image as ImageIcon, Video, Maximize2 } from 'lucide-react';
+import { VisuallyHidden } from '@radix-ui/react-visually-hidden';
 
 interface MediaDisplayProps {
   mediaFiles: string[];
@@ -17,20 +17,20 @@ export function MediaDisplay({ mediaFiles, className = "" }: MediaDisplayProps) 
   }
 
   const isVideo = (url: string) => {
-    return url.includes('video') || 
-           url.includes('.mp4') || 
-           url.includes('.webm') || 
-           url.includes('.mov') || 
-           url.includes('.avi');
+    return url.includes('video') ||
+      url.includes('.mp4') ||
+      url.includes('.webm') ||
+      url.includes('.mov') ||
+      url.includes('.avi');
   };
 
   const isImage = (url: string) => {
     return url.includes('image') ||
-           url.includes('.jpg') ||
-           url.includes('.jpeg') ||
-           url.includes('.png') ||
-           url.includes('.gif') ||
-           url.includes('.webp');
+      url.includes('.jpg') ||
+      url.includes('.jpeg') ||
+      url.includes('.png') ||
+      url.includes('.gif') ||
+      url.includes('.webp');
   };
 
   const isYouTubeUrl = (url: string) => {
@@ -45,12 +45,12 @@ export function MediaDisplay({ mediaFiles, className = "" }: MediaDisplayProps) 
         return `https://www.youtube.com/embed/${shortsMatch[1]}`;
       }
     }
-    
+
     // Handle regular YouTube URLs
     const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
     const match = url.match(regExp);
-    return match && match[2].length === 11 
-      ? `https://www.youtube.com/embed/${match[2]}` 
+    return match && match[2].length === 11
+      ? `https://www.youtube.com/embed/${match[2]}`
       : url;
   };
 
@@ -60,7 +60,7 @@ export function MediaDisplay({ mediaFiles, className = "" }: MediaDisplayProps) 
         <ImageIcon className="w-4 h-4" />
         Media Evidence ({mediaFiles.length})
       </div>
-      
+
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         {mediaFiles.map((media, index) => (
           <div key={index} className="relative group aspect-square bg-gray-100 rounded-lg overflow-hidden">
@@ -81,8 +81,8 @@ export function MediaDisplay({ mediaFiles, className = "" }: MediaDisplayProps) 
                 <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                   <Dialog>
                     <DialogTrigger asChild>
-                      <Button 
-                        size="sm" 
+                      <Button
+                        size="sm"
                         className="bg-white/80 text-black hover:bg-white"
                         data-testid={`expand-youtube-${index}`}
                       >
@@ -91,6 +91,9 @@ export function MediaDisplay({ mediaFiles, className = "" }: MediaDisplayProps) 
                       </Button>
                     </DialogTrigger>
                     <DialogContent className="max-w-6xl w-full">
+                      <VisuallyHidden>
+                        <DialogTitle>YouTube Video Player</DialogTitle>
+                      </VisuallyHidden>
                       <div className="aspect-video">
                         <iframe
                           src={getYouTubeEmbedUrl(media)}
@@ -116,8 +119,8 @@ export function MediaDisplay({ mediaFiles, className = "" }: MediaDisplayProps) 
                 <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                   <Dialog>
                     <DialogTrigger asChild>
-                      <Button 
-                        size="sm" 
+                      <Button
+                        size="sm"
                         className="bg-white/80 text-black hover:bg-white"
                         data-testid={`expand-video-${index}`}
                       >
@@ -126,6 +129,9 @@ export function MediaDisplay({ mediaFiles, className = "" }: MediaDisplayProps) 
                       </Button>
                     </DialogTrigger>
                     <DialogContent className="max-w-4xl w-full">
+                      <VisuallyHidden>
+                        <DialogTitle> Video Player</DialogTitle>
+                      </VisuallyHidden>
                       <div className="aspect-video">
                         <VideoPlayer
                           src={media}
@@ -148,8 +154,8 @@ export function MediaDisplay({ mediaFiles, className = "" }: MediaDisplayProps) 
                 <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                   <Dialog>
                     <DialogTrigger asChild>
-                      <Button 
-                        size="sm" 
+                      <Button
+                        size="sm"
                         className="bg-white/80 text-black hover:bg-white"
                         data-testid={`expand-image-${index}`}
                       >
@@ -158,6 +164,9 @@ export function MediaDisplay({ mediaFiles, className = "" }: MediaDisplayProps) 
                       </Button>
                     </DialogTrigger>
                     <DialogContent className="max-w-4xl w-full">
+                      <VisuallyHidden>
+                        <DialogTitle>Attachment</DialogTitle>
+                      </VisuallyHidden>
                       <img
                         src={media}
                         alt={`Evidence ${index + 1}`}
@@ -178,7 +187,7 @@ export function MediaDisplay({ mediaFiles, className = "" }: MediaDisplayProps) 
           </div>
         ))}
       </div>
-      
+
       <p className="text-xs text-gray-500">
         Click to expand media. All evidence is reviewed before publication.
       </p>

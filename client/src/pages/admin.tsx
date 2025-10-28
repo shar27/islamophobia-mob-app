@@ -45,6 +45,9 @@ export default function AdminPage() {
   const isImage = (filename: string) => {
     return /\.(jpg|jpeg|png|gif|webp)$/i.test(filename);
   };
+
+
+
   useEffect(() => {
     fetch("/api/auth/me", { credentials: "include" })
       .then(res => res.json())
@@ -60,17 +63,17 @@ export default function AdminPage() {
   //   enabled: authState?.isAuthenticated === true,
   // });
   const { data: allIncidents = [], isLoading } = useQuery({
-  queryKey: ["/api/admin/incidents/all", authState?.user?.roles?.[0]],
-  queryFn: async () => {
-    const role = authState?.user?.roles?.[0];
-    const res = await fetch(`/api/admin/incidents/all?role=${role}`, {
-      credentials: "include",
-    });
-    if (!res.ok) throw new Error("Failed to fetch incidents");
-    return await res.json();
-  },
-  enabled: authState?.isAuthenticated === true,
-});
+    queryKey: ["/api/admin/incidents/all", authState?.user?.roles?.[0]],
+    queryFn: async () => {
+      const role = authState?.user?.roles?.[0];
+      const res = await fetch(`/api/admin/incidents/all?role=${role}`, {
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to fetch incidents");
+      return await res.json();
+    },
+    enabled: authState?.isAuthenticated === true,
+  });
 
 
   // --- Pending media blobs (Azure "pending" container)
@@ -531,44 +534,58 @@ export default function AdminPage() {
             </div>
           )}
         </div>
-       {incident.mediaFiles && incident.mediaFiles.length > 0 && (
-  <div className="border-t pt-3">
-    <p className="text-sm font-medium text-gray-700 mb-2">Media Files:</p>
-    <div className="grid grid-cols-1 gap-3">
-      
-      {incident.mediaFiles.map((file: string, index: number) => {
-        console.log("🎥 File URL:", file); // ADD THIS LINE
-        const filename = file.split("/").pop()?.split("?")[0] || file;
-
-        return (
-          <div key={index} className="border rounded-lg p-3 bg-gray-50">
-            {isVideo(filename) ? (
-              <div className="mb-2">
-                <video src={file} controls className="w-full rounded" preload="metadata">
-                  Your browser does not support the video tag.
-                </video>
-              </div>
-            ) : isImage(filename) ? (
-              <div className="mb-2">
-                <img src={file} alt={filename} className="w-full rounded" />
-              </div>
-            ) : (file.includes("youtube.com") || file.includes("youtu.be") ? null : (
-  <div className="p-4 text-center text-gray-500 bg-gray-100 rounded">
-    Unsupported file type
-  </div>
-)
-            )}
-
-            <Badge variant="outline" className="text-xs">{filename}</Badge>
+         {/* ✅ NEW: Contact Information Section */}
+      {incident.allowContact === "yes" && incident.contactEmail && (
+        <div className="mb-3 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+          <p className="text-sm font-medium text-blue-900 mb-1">Contact Information</p>
+          <div className="flex items-center text-sm text-blue-700">
+            <svg className="h-4 w-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+            </svg>
+            <a href={`mailto:${incident.contactEmail}`} className="hover:underline">
+              {incident.contactEmail}
+            </a>
           </div>
-        );
-      })}
-    </div>
-<MediaDisplay mediaFiles={incident.mediaFiles.filter(
-  (f: string) => f.includes("youtube.com") || f.includes("youtu.be")
-)} />  </div> 
-  
-)}
+        </div>
+      )}
+        {incident.mediaFiles && incident.mediaFiles.length > 0 && (
+          <div className="border-t pt-3">
+            <p className="text-sm font-medium text-gray-700 mb-2">Media Files:</p>
+            <div className="grid grid-cols-1 gap-3">
+
+              {incident.mediaFiles.map((file: string, index: number) => {
+                console.log("🎥 File URL:", file); // ADD THIS LINE
+                const filename = file.split("/").pop()?.split("?")[0] || file;
+
+                return (
+                  <div key={index} className="border rounded-lg p-3 bg-gray-50">
+                    {isVideo(filename) ? (
+                      <div className="mb-2">
+                        <video src={file} controls className="w-full rounded" preload="metadata">
+                          Your browser does not support the video tag.
+                        </video>
+                      </div>
+                    ) : isImage(filename) ? (
+                      <div className="mb-2">
+                        <img src={file} alt={filename} className="w-full rounded" />
+                      </div>
+                    ) : (file.includes("youtube.com") || file.includes("youtu.be") ? null : (
+                      <div className="p-4 text-center text-gray-500 bg-gray-100 rounded">
+                        Unsupported file type
+                      </div>
+                    )
+                    )}
+
+                    <Badge variant="outline" className="text-xs">{filename}</Badge>
+                  </div>
+                );
+              })}
+            </div>
+            <MediaDisplay mediaFiles={incident.mediaFiles.filter(
+              (f: string) => f.includes("youtube.com") || f.includes("youtu.be")
+            )} />  </div>
+
+        )}
 
       </CardContent>
     </Card>
