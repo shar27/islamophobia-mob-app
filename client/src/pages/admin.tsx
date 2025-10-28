@@ -280,8 +280,8 @@ export default function AdminPage() {
       console.log("🗑️ Starting delete flow for incident:", id);
 
       // 1️⃣ Get incident & its mediaFiles from cache
-      const all = (queryClient.getQueryData<any[]>(["/api/admin/incidents/all"]) ?? []);
-      const incident = all.find((i) => i.id === id);
+const role = authState?.user?.roles?.[0];
+const all = (queryClient.getQueryData<any[]>(["/api/admin/incidents/all", role]) ?? []);      const incident = all.find((i) => i.id === id);
       if (!incident) throw new Error(`Incident with id ${id} not found`);
 
       // 2️⃣ Delete blobs first (if any)
