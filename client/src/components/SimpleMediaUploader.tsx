@@ -74,7 +74,7 @@ export function SimpleMediaUploader({
         onClick={() => fileInputRef.current?.click()}
       >
         <Upload className="w-4 h-4" />
-        {uploading ? "Uploading..." : "Upload Video"}
+        {uploading ? "Uploading..." : "Upload Media"}
       </Button>
 
       {uploadedFiles.length > 0 && (

@@ -15,16 +15,29 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { z } from "zod";
 import { AlertCircle, CheckCircle } from "lucide-react";
+import { SimpleMediaUploader } from "./SimpleMediaUploader";
 
 const submitPostSchema = z.object({
-  postUrl: z.string().url("Please enter a valid social media URL"),
+  postUrl: z.string().optional(),
   additionalContext: z.string().optional(),
   submitterEmail: z
     .string()
     .email("Please enter a valid email")
     .optional()
     .or(z.literal("")),
-});
+  mediaFiles: z.array(z.string()).optional(),
+}).refine(
+  (data) => {
+    // Has valid URL or has files
+    const hasUrl = data.postUrl && data.postUrl.trim().length > 0;
+    const hasFiles = data.mediaFiles && data.mediaFiles.length > 0;
+    return hasUrl || hasFiles;
+  },
+  {
+    message: "Please provide either a post URL or upload media files",
+    path: ["postUrl"],
+  }
+);
 
 interface SubmitPostModalProps {
   children?: React.ReactNode;
@@ -48,6 +61,8 @@ export function SubmitPostModal({
   setFormData,
 }: SubmitPostModalProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [uploadedFiles, setUploadedFiles] = useState<string[]>([]);
+
   const [submissionResult, setSubmissionResult] = useState<{
     success: boolean;
     message: string;
@@ -68,6 +83,8 @@ export function SubmitPostModal({
         postUrl: data.postUrl,
         ...(data.additionalContext && { additionalContext: data.additionalContext }),
         ...(data.submitterEmail && { submitterEmail: data.submitterEmail }),
+        ...(uploadedFiles.length > 0 && { mediaFiles: uploadedFiles }),
+
       };
 
       const response = await fetch("/api/user-submission/submit-post", {
@@ -115,6 +132,7 @@ export function SubmitPostModal({
         postUrl: formData.postUrl,
         additionalContext: formData.additionalContext || undefined,
         submitterEmail: formData.submitterEmail || undefined,
+        mediaFiles: uploadedFiles,
       });
 
       submitMutation.mutate(formData);
@@ -173,13 +191,42 @@ export function SubmitPostModal({
               <Label htmlFor="postUrl">Post URL</Label>
               <Input
                 id="postUrl"
-                placeholder="https://twitter.com/example/status/123..."
+                placeholder="https://x.com/example/status/123..."
                 value={formData.postUrl}
                 onChange={(e) => handleChange("postUrl", e.target.value)}
-                required
+                
               />
+              <p className="text-xs text-gray-500 mt-1">
+                Or upload media files below
+              </p>
             </div>
+{/* Media Upload Section */}
+            <div className="space-y-3">
+              <Label>Upload Screenshots/Media (Optional)</Label>
+              <p className="text-xs text-gray-500">
+                Upload photos, videos, or screenshots as evidence
+              </p>
+              
+              <SimpleMediaUploader
+                uploadedFiles={uploadedFiles}
+                onFilesChange={setUploadedFiles}
+              />
 
+              {uploadedFiles.length > 0 && (
+                <div className="space-y-2 mt-2">
+                  <p className="text-xs font-medium text-gray-700">
+                    Uploaded files ({uploadedFiles.length}):
+                  </p>
+                  <div className="space-y-1">
+                    {uploadedFiles.map((url, idx) => (
+                      <div key={idx} className="text-xs text-gray-600 truncate">
+                        ✓ {url.split("/").pop()?.split("?")[0]}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
             <div>
               <Label htmlFor="additionalContext">Additional Context</Label>
               <Textarea
