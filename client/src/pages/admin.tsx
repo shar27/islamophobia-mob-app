@@ -20,6 +20,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { Incident } from "@shared/schema";
+import { MediaDisplay } from "@/components/MediaDisplay";
 
 export default function AdminPage() {
 
@@ -534,6 +535,7 @@ export default function AdminPage() {
   <div className="border-t pt-3">
     <p className="text-sm font-medium text-gray-700 mb-2">Media Files:</p>
     <div className="grid grid-cols-1 gap-3">
+      
       {incident.mediaFiles.map((file: string, index: number) => {
         console.log("🎥 File URL:", file); // ADD THIS LINE
         const filename = file.split("/").pop()?.split("?")[0] || file;
@@ -550,10 +552,11 @@ export default function AdminPage() {
               <div className="mb-2">
                 <img src={file} alt={filename} className="w-full rounded" />
               </div>
-            ) : (
-              <div className="p-4 text-center text-gray-500 bg-gray-100 rounded">
-                Unsupported file type
-              </div>
+            ) : (file.includes("youtube.com") || file.includes("youtu.be") ? null : (
+  <div className="p-4 text-center text-gray-500 bg-gray-100 rounded">
+    Unsupported file type
+  </div>
+)
             )}
 
             <Badge variant="outline" className="text-xs">{filename}</Badge>
@@ -561,7 +564,10 @@ export default function AdminPage() {
         );
       })}
     </div>
-  </div>
+<MediaDisplay mediaFiles={incident.mediaFiles.filter(
+  (f: string) => f.includes("youtube.com") || f.includes("youtu.be")
+)} />  </div> 
+  
 )}
 
       </CardContent>

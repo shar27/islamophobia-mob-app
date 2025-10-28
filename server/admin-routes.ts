@@ -198,18 +198,30 @@ router.get("/incidents/all", requireAuth, async (req: Request, res: Response) =>
       });
     }
 
-    // Transform mediaFiles to include full URLs with SAS tokens
-    const incidentsWithUrls = allIncidents.map((incident: any) => ({
-      ...incident,
-      mediaFiles: incident.mediaFiles?.map((file: string) => {
-        if (file.includes('?')) return file;
-        let filename = file;
-        if (file.startsWith('http')) {
-          filename = file.split('/').pop()?.split('?')[0] || file;
-        }
-        return `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PENDING_CONTAINER}/${encodeURIComponent(filename)}?${PENDING_SAS_TOKEN}`;
-      })
-    }));
+  // Transform mediaFiles to include full URLs with SAS tokens
+const incidentsWithUrls = allIncidents.map((incident: any) => ({
+  ...incident,
+  mediaFiles: incident.mediaFiles?.map((file: string) => {
+    // ✅ Skip external video platform URLs
+    if (file.includes('youtube.com') || file.includes('youtu.be') || 
+        file.includes('tiktok.com') || file.includes('instagram.com') ||
+        file.includes('facebook.com') || file.includes('fb.watch') ||
+        file.includes('twitter.com') || file.includes('x.com') ||
+        file.startsWith('http')) {
+      return file;
+    }
+    
+    // ✅ Detect YouTube video IDs (11 characters, alphanumeric with - and _)
+    const youtubeIdPattern = /^[A-Za-z0-9_-]{11}$/;
+    if (youtubeIdPattern.test(file)) {
+      return `https://www.youtube.com/watch?v=${file}`;
+    }
+    
+    // Build full URL with SAS token for Azure blobs
+    const filename = (file || "").split("/").pop()?.split("?")[0] || file;
+    return `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PENDING_CONTAINER}/${encodeURIComponent(filename)}?${PENDING_SAS_TOKEN}`;
+  })
+}));
 
     console.log(`✅ Returning ${incidentsWithUrls.length} incidents to client`);
     return res.json(incidentsWithUrls);

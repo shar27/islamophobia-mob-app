@@ -182,17 +182,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const STORAGE_ACCOUNT = process.env.AZURE_STORAGE_ACCOUNT;
     const PUBLIC_CONTAINER = process.env.PUBLIC_CONTAINER || "public-incidents";
     const PUBLIC_SAS_TOKEN = process.env.AZURE_PUBLISHED_SAS_TOKEN;
-
-    const enriched = incidents.map((row: any) => {
-      const mediaFiles = Array.isArray(row.mediaFiles) ? row.mediaFiles : [];
-      const mediaUrls = mediaFiles.map((file: string) => {
-        const filename = (file || "").split("/").pop() || file;
-        return `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PUBLIC_CONTAINER}/${encodeURIComponent(
-          filename
-        )}?${PUBLIC_SAS_TOKEN}`;
-      });
-      return { ...row, mediaUrls };
-    });
+const enriched = incidents.map((row: any) => {
+  const mediaFiles = Array.isArray(row.mediaFiles) ? row.mediaFiles : [];
+  const mediaFilesWithSAS = mediaFiles.map((file: string) => {
+    // ✅ Skip external video platform URLs
+    if (file.includes('youtube.com') || file.includes('youtu.be') || 
+        file.includes('tiktok.com') || file.includes('instagram.com') ||
+        file.includes('facebook.com') || file.includes('fb.watch') ||
+        file.includes('twitter.com') || file.includes('x.com') ||
+        file.startsWith('http')) {
+      return file;
+    }
+    
+    // ✅ Detect YouTube video IDs (11 characters, alphanumeric with - and _)
+    const youtubeIdPattern = /^[A-Za-z0-9_-]{11}$/;
+    if (youtubeIdPattern.test(file)) {
+      return `https://www.youtube.com/watch?v=${file}`;
+    }
+    
+    // Build Azure blob URL for uploaded files
+    const filename = (file || "").split("/").pop()?.split("?")[0] || file;
+    return `https://${STORAGE_ACCOUNT}.blob.core.windows.net/${PUBLIC_CONTAINER}/${encodeURIComponent(
+      filename
+    )}?${PUBLIC_SAS_TOKEN}`;
+  });
+  
+  return { 
+    ...row, 
+    mediaFiles: mediaFilesWithSAS  // ✅ CRITICAL: Changed from mediaUrls to mediaFiles
+  };
+});
 
     res.json(enriched);
   } catch (error) {
