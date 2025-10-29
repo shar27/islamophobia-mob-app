@@ -93,7 +93,9 @@ export class SentimentMonitor {
       try {
         console.log(`Trying ${instance} for "${searchTerm}"...`);
         
-        const searchUrl = `https://${instance}/search?f=tweets&q="${encodeURIComponent(searchTerm)}"+UK+OR+"${encodeURIComponent(searchTerm)}"+Britain`;
+        // ✅ IMPROVED: Use same UK location filter as Twitter API
+        const ukCities = 'London OR Manchester OR Birmingham OR Leeds OR Glasgow OR Liverpool';
+        const searchUrl = `https://${instance}/search?f=tweets&q="${encodeURIComponent(searchTerm)}"+(${ukCities})&lang=en`;
         
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 8000); // 8 second timeout
@@ -140,10 +142,18 @@ export class SentimentMonitor {
 
   private async searchTwitterAPI(searchTerm: string): Promise<SentimentPost[]> {
     try {
-      const query = `"${searchTerm}" (UK OR Britain OR England) -is:retweet lang:en`;
-      const url = `https://api.twitter.com/2/tweets/search/recent?query=${encodeURIComponent(query)}&max_results=100&tweet.fields=created_at,author_id&expansions=author_id&user.fields=username`;
+      // ✅ IMPROVED: Strict UK filtering
+      // Require UK cities/locations AND lang:en to filter out non-UK posts
+      const ukCitiesQuery = 'London OR Manchester OR Birmingham OR Leeds OR Glasgow OR Liverpool OR Bristol OR Sheffield OR Edinburgh OR Cardiff';
+      const ukContext = 'place_country:GB'; // Twitter's country code for UK
       
-      console.log(`🔍 Searching Twitter API for: ${searchTerm}`);
+      // Build query: search term + UK locations + English language + no retweets
+      const query = `"${searchTerm}" (${ukCitiesQuery}) lang:en -is:retweet`;
+      
+      const url = `https://api.twitter.com/2/tweets/search/recent?query=${encodeURIComponent(query)}&max_results=100&tweet.fields=created_at,author_id,geo&expansions=author_id,geo.place_id&user.fields=username,location&place.fields=country_code,place_type`;
+      
+      console.log(`🔍 Searching Twitter API for UK posts: ${searchTerm}`);
+      console.log(`📍 Filtering for UK locations only`);
       
       const response = await fetch(url, {
         headers: {
@@ -173,30 +183,71 @@ export class SentimentMonitor {
         return [];
       }
 
-      // Map users by ID
+      // Map users by ID and places by ID
       const users = new Map();
+      const places = new Map();
+      
       if (data.includes?.users) {
         data.includes.users.forEach((user: any) => {
           users.set(user.id, user);
         });
       }
+      
+      if (data.includes?.places) {
+        data.includes.places.forEach((place: any) => {
+          places.set(place.id, place);
+        });
+      }
 
-      // Convert to SentimentPost format
-      const posts: SentimentPost[] = data.data.map((tweet: any) => {
-        const user = users.get(tweet.author_id);
-        
-        return {
-          id: `twitter_${tweet.id}`,
-          content: tweet.text,
-          platform: 'X' as const,
-          author: `@${user?.username || 'unknown'}`,
-          timestamp: tweet.created_at,
-          searchTerm,
-          url: `https://twitter.com/i/web/status/${tweet.id}`,
-          location: 'UK'
-        };
-      });
+      // ✅ UK cities and regions for validation
+      const ukLocationKeywords = ['london', 'manchester', 'birmingham', 'leeds', 'glasgow', 'liverpool', 
+                          'bristol', 'sheffield', 'edinburgh', 'cardiff', 'belfast', 'bradford',
+                          'leicester', 'coventry', 'nottingham', 'newcastle', 'uk', 'britain', 
+                          'england', 'scotland', 'wales', 'northern ireland'];
+      
+      // ✅ Non-UK indicators to filter out
+      const nonUkIndicators = ['america', 'usa', 'us', 'united states', 'nyc', 'new york', 
+                               'california', 'texas', 'florida', 'canada', 'australia', 
+                               'american', 'americans'];
 
+      // Convert to SentimentPost format with UK filtering
+      const posts: SentimentPost[] = data.data
+        .map((tweet: any) => {
+          const user = users.get(tweet.author_id);
+          const place = tweet.geo?.place_id ? places.get(tweet.geo.place_id) : null;
+          
+          return {
+            id: `twitter_${tweet.id}`,
+            content: tweet.text,
+            platform: 'X' as const,
+            author: `@${user?.username || 'unknown'}`,
+            timestamp: tweet.created_at,
+            searchTerm,
+            url: `https://twitter.com/i/web/status/${tweet.id}`,
+            location: place?.name || user?.location || 'UK',
+            userLocation: user?.location?.toLowerCase() || '',
+            tweetText: tweet.text.toLowerCase()
+          };
+        })
+        // ✅ Filter: Keep only UK-related tweets
+        .filter((post: any) => {
+          // Check if tweet mentions UK locations
+          const hasUkLocation = ukLocationKeywords.some(loc => 
+            post.tweetText.includes(loc) || post.userLocation.includes(loc)
+          );
+          
+          // Check if tweet mentions non-UK locations (exclude these)
+          const hasNonUkLocation = nonUkIndicators.some(indicator => 
+            post.tweetText.includes(indicator)
+          );
+          
+          // Keep tweet if: (mentions UK) AND (doesn't mention other countries)
+          return hasUkLocation && !hasNonUkLocation;
+        })
+        // ✅ Clean up temporary fields
+        .map(({ userLocation, tweetText, ...post }: any) => post);
+
+      console.log(`✓ Found ${data.data.length} tweets, ${posts.length} UK-relevant after filtering`);
       return posts;
 
     } catch (error) {
@@ -309,7 +360,8 @@ export class SentimentMonitor {
         author: randomUser,
         timestamp: timestamp.toISOString(),
         searchTerm,
-        location: randomLocation
+        location: randomLocation,
+        url: null // ✅ No URL for sample data (indicates it's not a real tweet)
       });
     }
 
@@ -326,8 +378,9 @@ export async function runSentimentMonitoring(): Promise<SentimentPost[]> {
   const posts = await monitor.monitorSentiment();
   
   try {
-    // Clear old posts and insert new data
-    await db.delete(sentimentPosts);
+    // ✅ UPDATED: Keep historical data, only remove duplicates
+    // Instead of clearing all old posts, just insert new ones
+    // Database will handle duplicates via onConflictDoNothing
     
     if (posts.length > 0) {
       const dbPosts = posts.map(post => ({
@@ -335,8 +388,14 @@ export async function runSentimentMonitoring(): Promise<SentimentPost[]> {
         timestamp: new Date(post.timestamp)
       }));
       await db.insert(sentimentPosts).values(dbPosts).onConflictDoNothing();
-      console.log(`✅ Stored ${posts.length} posts in database`);
+      console.log(`✅ Stored ${posts.length} posts in database (${await db.select().from(sentimentPosts).then(r => r.length)} total)`);
     }
+    
+    // Optional: Clean up very old posts (older than 30 days) to prevent infinite growth
+    // Uncomment if you want automatic cleanup:
+    // await db.delete(sentimentPosts)
+    //   .where(sql`created_at < NOW() - INTERVAL '30 days'`);
+    
   } catch (error) {
     console.error('Error storing sentiment posts:', error);
   }
