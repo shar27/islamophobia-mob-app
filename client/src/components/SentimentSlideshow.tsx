@@ -34,6 +34,8 @@ export function SentimentSlideshow() {
     queryKey: ["/api/sentiment/posts"],
     enabled: isVisible,
     refetchInterval: isVisible ? 30000 : false, // Refresh every 30 seconds when visible
+    staleTime: 0,  // ✅ NEW: Always fetch fresh data
+  gcTime: 0,
   });
 
   const posts = sentimentData?.posts || [];
@@ -54,7 +56,7 @@ export function SentimentSlideshow() {
   const getPlatformColor = (platform: string) => {
     switch (platform) {
       case "X":
-        return "bg-blue-500";
+        return "bg-black";
       case "instagram":
         return "bg-pink-500";
       case "facebook":
@@ -215,7 +217,7 @@ export function SentimentSlideshow() {
 
               <div className="flex justify-between items-center text-xs text-gray-500 dark:text-gray-400">
                 <span data-testid="sentiment-author">
-                  @{currentPost.author.replace("@", "")}
+                  {currentPost.author}
                 </span>
                 <span data-testid="sentiment-location">
                   {currentPost.location || "UK"}
@@ -224,6 +226,24 @@ export function SentimentSlideshow() {
                   {formatTimestamp(currentPost.timestamp)}
                 </span>
               </div>
+
+              {/* ✅ NEW: Link to original tweet for verification */}
+              {currentPost.url && (
+                <div className="pt-2">
+                  <a
+                    href={currentPost.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 underline flex items-center gap-1"
+                    data-testid="sentiment-tweet-link"
+                  >
+                    <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+                    </svg>
+                    View original post on X
+                  </a>
+                </div>
+              )}
 
               {/* Progress bar */}
               <div className="w-full bg-gray-200 dark:bg-gray-600 rounded-full h-1">

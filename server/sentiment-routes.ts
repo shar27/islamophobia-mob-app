@@ -11,38 +11,42 @@ const sentimentLimit = rateLimit({
   message: { error: 'Too many sentiment monitoring requests, try again later' },
 });
 
-// Get current sentiment posts for slideshow
-let cachedPosts: any[] = [];
-let lastFetch = 0;
-const CACHE_DURATION = 2 * 60 * 1000; // 2 minutes
-
+// Get current sentiment posts for slideshow (TODAY ONLY)
 router.get('/posts', async (req, res) => {
   try {
-    const now = Date.now();
+    const { db } = await import('./db');
+    const { sentimentPosts } = await import('@shared/schema');
+    const { sql } = await import('drizzle-orm');
     
-    // ✅ Use cache if data is less than 2 minutes old
-    if (cachedPosts.length > 0 && (now - lastFetch) < CACHE_DURATION) {
-      return res.json({
-        posts: cachedPosts,
-        count: cachedPosts.length,
-        lastUpdated: new Date(lastFetch).toISOString(),
-        cached: true
-      });
-    }
+    // ✅ Get posts scraped TODAY only (resets at midnight)
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
     
-    // ✅ Fetch fresh data
-    const posts = await runSentimentMonitoring();
-    cachedPosts = posts;
-    lastFetch = now;
+    const todayPosts = await db
+      .select()
+      .from(sentimentPosts)
+      .where(sql`${sentimentPosts.createdAt} >= ${today}`)
+      .orderBy(sql`${sentimentPosts.createdAt} DESC`)
+      .limit(100);
+    
+    const formattedPosts = todayPosts.map(post => ({
+      id: post.id,
+      content: post.content,
+      platform: post.platform as 'X' | 'instagram' | 'facebook',
+      author: post.author,
+      timestamp: post.timestamp.toISOString(),
+      searchTerm: post.searchTerm,
+      url: post.url,
+      location: post.location || 'UK'
+    }));
     
     res.json({
-      posts,
-      count: posts.length,
-      lastUpdated: new Date().toISOString(),
-      cached: false
+      posts: formattedPosts,
+      count: formattedPosts.length,
+      lastUpdated: formattedPosts.length > 0 ? formattedPosts[0]?.timestamp : null
     });
   } catch (error) {
-    console.error('Error fetching sentiment posts:', error);
+    console.error('Error getting sentiment posts:', error);
     res.status(500).json({ error: 'Failed to get sentiment posts' });
   }
 });
@@ -61,47 +65,61 @@ router.post('/monitor', sentimentLimit, async (req, res) => {
   } catch (error) {
     console.error('Sentiment monitoring error:', error);
     res.status(500).json({ 
-      error: 'Sentiment monitoring failed',
-      details: error instanceof Error ? error.message : 'Unknown error'
+      success: false, 
+      error: 'Sentiment monitoring failed' 
     });
   }
 });
 
-// Clear sentiment cache
-router.delete('/clear', async (req, res) => {
+// Clear sentiment cache (for admin/testing)
+router.delete('/cache', async (req, res) => {
   try {
     await clearSentimentCache();
     res.json({ success: true, message: 'Sentiment cache cleared' });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to clear sentiment cache' });
+    console.error('Cache clear error:', error);
+    res.status(500).json({ error: 'Failed to clear cache' });
   }
 });
 
 // Get sentiment statistics
 router.get('/stats', async (req, res) => {
   try {
-    const posts = await getSentimentPosts();
+    const { db } = await import('./db');
+    const { sentimentPosts } = await import('@shared/schema');
+    const { sql } = await import('drizzle-orm');
     
-    // Group by search term
-    const termStats = posts.reduce((acc, post) => {
-      acc[post.searchTerm] = (acc[post.searchTerm] || 0) + 1;
-      return acc;
-    }, {} as Record<string, number>);
+    // Get counts by search term
+    const termCounts = await db
+      .select({
+        searchTerm: sentimentPosts.searchTerm,
+        count: sql<number>`count(*)::int`
+      })
+      .from(sentimentPosts)
+      .groupBy(sentimentPosts.searchTerm)
+      .orderBy(sql`count(*) DESC`);
     
-    // Group by platform
-    const platformStats = posts.reduce((acc, post) => {
-      acc[post.platform] = (acc[post.platform] || 0) + 1;
-      return acc;
-    }, {} as Record<string, number>);
+    // Get daily counts for last 7 days
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+    
+    const dailyCounts = await db
+      .select({
+        date: sql<string>`DATE(${sentimentPosts.createdAt})`,
+        count: sql<number>`count(*)::int`
+      })
+      .from(sentimentPosts)
+      .where(sql`${sentimentPosts.createdAt} >= ${sevenDaysAgo}`)
+      .groupBy(sql`DATE(${sentimentPosts.createdAt})`)
+      .orderBy(sql`DATE(${sentimentPosts.createdAt}) DESC`);
     
     res.json({
-      totalPosts: posts.length,
-      termBreakdown: termStats,
-      platformBreakdown: platformStats,
-      lastUpdated: posts.length > 0 ? posts[0]?.timestamp : null
+      termCounts,
+      dailyCounts
     });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to get sentiment statistics' });
+    console.error('Stats error:', error);
+    res.status(500).json({ error: 'Failed to get statistics' });
   }
 });
 
