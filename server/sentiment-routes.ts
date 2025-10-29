@@ -12,15 +12,37 @@ const sentimentLimit = rateLimit({
 });
 
 // Get current sentiment posts for slideshow
+let cachedPosts: any[] = [];
+let lastFetch = 0;
+const CACHE_DURATION = 2 * 60 * 1000; // 2 minutes
+
 router.get('/posts', async (req, res) => {
   try {
-    const posts = await getSentimentPosts();
+    const now = Date.now();
+    
+    // ✅ Use cache if data is less than 2 minutes old
+    if (cachedPosts.length > 0 && (now - lastFetch) < CACHE_DURATION) {
+      return res.json({
+        posts: cachedPosts,
+        count: cachedPosts.length,
+        lastUpdated: new Date(lastFetch).toISOString(),
+        cached: true
+      });
+    }
+    
+    // ✅ Fetch fresh data
+    const posts = await runSentimentMonitoring();
+    cachedPosts = posts;
+    lastFetch = now;
+    
     res.json({
       posts,
       count: posts.length,
-      lastUpdated: posts.length > 0 ? posts[0]?.timestamp : null
+      lastUpdated: new Date().toISOString(),
+      cached: false
     });
   } catch (error) {
+    console.error('Error fetching sentiment posts:', error);
     res.status(500).json({ error: 'Failed to get sentiment posts' });
   }
 });
