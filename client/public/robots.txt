@@ -5,3 +5,13 @@ Sitemap: https://islamophobiauk.co.uk/sitemap.xml
 # Block admin pages
 Disallow: /admin
 Disallow: /api
+
+# Allow important pages
+Allow: /
+Allow: /gallery
+Allow: /upload
+
+# Block backend/sensitive paths
+Disallow: /api/
+Disallow: /*.json$
+Disallow: /node_modules/
